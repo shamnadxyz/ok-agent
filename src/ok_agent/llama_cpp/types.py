@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict, TypeGuard, TypeIs
 
 from ok_agent.validator import JSONSchema
@@ -161,7 +162,7 @@ class ChatCompletionChunk(TypedDict):
     created: int
     model: str
     object: Literal['chat.completion.chunk']
-    usage: NotRequired[CompletionUsage | None]
+    usage: NotRequired[CompletionUsage]
     timings: NotRequired[CompletionTimings]
     system_fingerprint: NotRequired[str]
 
@@ -181,3 +182,15 @@ type ChatCompletionEvent = ChatCompletionChunk | ErrorEvent
 
 def is_error_event(event: ChatCompletionEvent) -> TypeIs[ErrorEvent]:
     return 'error' in event
+
+
+@dataclass(slots=False, frozen=True)
+class Completion:
+    id: str
+    message: AssistantMessage
+    finish_reason: FinishReason
+    model: str
+    created: int
+    finished: int
+    timings: CompletionTimings | None = None
+    usage: CompletionUsage | None = None

@@ -1,10 +1,10 @@
 import textwrap
 from collections.abc import Generator
-from dataclasses import dataclass
 from logging import getLogger
 from pathlib import Path
 from typing import Any
 
+import ok_agent.llama_cpp.types as lt
 from ok_agent.llama_cpp.completions import (
     CompletionError,
     NoFinishReasonError,
@@ -13,19 +13,7 @@ from ok_agent.llama_cpp.completions import (
 from ok_agent.llama_cpp.tools import (
     tool_to_function_tool,
 )
-from ok_agent.llama_cpp.types import (
-    AssistantMessage,
-    ChatCompletionChunk,
-    CompletionTimings,
-    CompletionUsage,
-    Content,
-    FinishReason,
-    Message,
-    MessageToolCallChunk,
-    SystemMessage,
-    ToolMessage,
-    is_assistant_message,
-)
+from ok_agent.session import Session, save_history, session_history_to_messages
 from ok_agent.skills import SkillMetadata, skills_to_xml
 from ok_agent.tools import (
     ToolDisplayState,
@@ -34,7 +22,12 @@ from ok_agent.tools import (
     format_tool_call,
 )
 from ok_agent.tools.display import display_tool_result
-from ok_agent.utils import display_text
+from ok_agent.types import SystemMessage, ToolResult
+from ok_agent.utils import (
+    completion_to_agent_message,
+    create_user_message,
+    display_text,
+)
 
 logger = getLogger(__name__)
 
@@ -85,28 +78,14 @@ class TurnLimitError(LimitError):
         )
 
 
-type ToolCallMap = dict[int, MessageToolCallChunk]
-
-
-@dataclass(slots=False)
-class Response:
-    message: AssistantMessage
-    finish_reason: FinishReason
-    model: str
-    created_timestamp: int
-    finished_timestamp: int
-    timings: CompletionTimings | None = None
-    usage: CompletionUsage | None = None
-
-
 def get_system_prompt(skills: list[SkillMetadata] | None = None) -> SystemMessage:
     agents = Path('AGENTS.md')
 
-    system_message: Content = [
+    system_message: lt.Content = [
         {
             'type': 'text',
             'text': textwrap.dedent(f"""\
-                You are a helpful coding agent. 
+                You are a helpful coding agent.
 
                 cwd:"{Path.cwd()}"
                 Tools will be run relative to this directory.
@@ -124,31 +103,34 @@ def get_system_prompt(skills: list[SkillMetadata] | None = None) -> SystemMessag
     if skills and (formatted_skills := skills_to_xml(skills)):
         system_message.append({'type': 'text', 'text': formatted_skills})
 
-    return {'role': 'system', 'content': system_message}
+    return {
+        'type': 'system_message',
+        'message': {'role': 'system', 'content': system_message},
+    }
 
 
-def _remove_reasoning(assistant_message: AssistantMessage) -> AssistantMessage:
+def _remove_reasoning(assistant_message: lt.AssistantMessage) -> lt.AssistantMessage:
     """Returns assistant message with reasoning_content removed."""
-    message: AssistantMessage = {**assistant_message}
+    message: lt.AssistantMessage = {**assistant_message}
     message.pop('reasoning_content', None)
     return message
 
 
-def clear_reasoning(messages: list[Message]) -> list[Message]:
+def clear_reasoning(messages: list[lt.Message]) -> list[lt.Message]:
     """Returns message history with reasoning_content removed.
 
     Args:
         messages: Message history.
     """
     return [
-        _remove_reasoning(message) if is_assistant_message(message) else message
+        _remove_reasoning(message) if lt.is_assistant_message(message) else message
         for message in messages
     ]
 
 
 def _parse_tool_call_delta(
-    tool_calls: list[MessageToolCallChunk],
-    map: ToolCallMap,
+    tool_calls: list[lt.MessageToolCallChunk],
+    tool_call_map: dict[int, lt.MessageToolCallChunk],
     display_states: ToolDisplayStates,
     tool_registry: ToolRegistry,
 ) -> None:
@@ -159,8 +141,8 @@ def _parse_tool_call_delta(
         id = tool_call.get('id')
         tool_type = tool_call.get('type')
 
-        if index not in map:
-            map[index] = {
+        if index not in tool_call_map:
+            tool_call_map[index] = {
                 'index': index,
             }
 
@@ -168,27 +150,27 @@ def _parse_tool_call_delta(
             display_states[index] = ToolDisplayState({})
 
         if id is not None:
-            map[index]['id'] = id
+            tool_call_map[index]['id'] = id
 
         if tool_type is not None:
-            map[index]['type'] = tool_type
+            tool_call_map[index]['type'] = tool_type
 
         if function is not None:
             name = function.get('name')
             arguments = function.get('arguments')
 
             if name is not None:
-                map[index]['function'] = {
+                tool_call_map[index]['function'] = {
                     'name': name,
                     'arguments': '',
                 }
 
             if arguments is not None:
-                map[index]['function']['arguments'] += arguments
+                tool_call_map[index]['function']['arguments'] += arguments
 
                 if text := format_tool_call(
                     argument_chunk=arguments,
-                    tool_call=map[index],
+                    tool_call=tool_call_map[index],
                     state=display_states[index],
                     tool_registry=tool_registry,
                 ):
@@ -196,14 +178,16 @@ def _parse_tool_call_delta(
 
 
 def _handle_completion_chunks(
-    chunks: Generator[ChatCompletionChunk], tool_registry: ToolRegistry
-) -> Response:
-    finish_reason: FinishReason | None = None
-    model = ''
-    usage: CompletionUsage | None = None
-    timings: CompletionTimings | None = None
-    created_timestamp = 0
-    finished_timestamp = 0
+    chunks: Generator[lt.ChatCompletionChunk],
+    tool_registry: ToolRegistry | None = None,
+) -> lt.Completion:
+    finish_reason: lt.FinishReason | None = None
+    model: str | None = None
+    completion_id: str | None = None
+    usage: lt.CompletionUsage | None = None
+    timings: lt.CompletionTimings | None = None
+    created_at = 0
+    finished_at = 0
 
     reasoning_parts: list[str] = []
     content_parts: list[str] = []
@@ -211,15 +195,21 @@ def _handle_completion_chunks(
     reasoning_complete = False
     content_complete = False
 
-    tool_calls_map: ToolCallMap = {}
+    tool_calls_map: dict[int, lt.MessageToolCallChunk] = {}
     tool_display_states: ToolDisplayStates = {}
 
-    assistant_message: AssistantMessage = {'role': 'assistant'}
+    assistant_message: lt.AssistantMessage = {'role': 'assistant'}
 
     for chunk in chunks:
         choices = chunk['choices']
-        if not created_timestamp:
-            created_timestamp = chunk['created']
+        if not created_at:
+            created_at = chunk['created']
+
+        if completion_id is None and 'id' in chunk:
+            completion_id = chunk['id']
+
+        if model is None and 'model' in chunk:
+            model = chunk['model']
 
         if isinstance(choices, list) and len(choices) == 0:
             if 'usage' in chunk:
@@ -228,8 +218,8 @@ def _handle_completion_chunks(
                 timings = chunk['timings']
             if 'model' in chunk:
                 model = chunk['model']
-
-            finished_timestamp = chunk['created']
+            if 'created' in chunk:
+                finished_at = chunk['created']
             continue
 
         choice = choices[0]
@@ -257,9 +247,12 @@ def _handle_completion_chunks(
             content_complete = True
 
         if 'tool_calls' in delta:
+            if tool_registry is None:
+                raise CompletionError('Tool call found: available tools is None')
+
             _parse_tool_call_delta(
                 tool_calls=delta['tool_calls'],
-                map=tool_calls_map,
+                tool_call_map=tool_calls_map,
                 display_states=tool_display_states,
                 tool_registry=tool_registry,
             )
@@ -288,12 +281,19 @@ def _handle_completion_chunks(
             for _, chunk in sorted(tool_calls_map.items())
         ]
 
-    return Response(
+    if model is None:
+        raise CompletionError("field 'model' is missing")
+
+    if completion_id is None:
+        raise CompletionError("field 'id' is missing")
+
+    return lt.Completion(
+        id=completion_id,
         message=assistant_message,
         finish_reason=finish_reason,
         model=model,
-        created_timestamp=created_timestamp,
-        finished_timestamp=finished_timestamp,
+        created=created_at,
+        finished=finished_at,
         timings=timings,
         usage=usage,
     )
@@ -302,11 +302,9 @@ def _handle_completion_chunks(
 def run_agent(
     api_base_url: str,
     api_key: str,
-    model: str,
-    message_history: list[Message],
+    session: Session,
     preserve_reasoning: bool,
     show_tool_result: bool,
-    tool_registry: ToolRegistry | None = None,
     response_format: dict[str, Any] | None = None,
     query: str | None = None,
     max_turns: int = 15,
@@ -317,9 +315,6 @@ def run_agent(
         api_base_url: OpenAI compatible API endpoint.
         api_key: API key.
         query: Query to send.
-        tool_registry: Tool registry available to the agent.
-        model: Model ID.
-        message_history: The agent's message history.
         preserve_reasoning: whether to send back the reasoning content.
         response_format: JSON schema for model output.
         max_turns: The maximum number of turns.
@@ -334,44 +329,48 @@ def run_agent(
         TokenLimitError: if the maximum token limit is reached.
         URLError
     """
+
+    if session.model is None:
+        raise AgentError('Model is None')
+
     function_tools = None
 
-    if tool_registry is not None:
-        function_tools = [tool_to_function_tool(tool) for tool in tool_registry.tools]
-    else:
-        tool_registry = ToolRegistry([])
+    if session.tool_registry is not None:
+        function_tools = [
+            tool_to_function_tool(tool) for tool in session.tool_registry.tools
+        ]
 
     turn = 0
 
     message = None
 
     if query:
-        user_message: Message = {'role': 'user', 'content': query}
-        message_history.append(user_message)
+        session.history.append(create_user_message(query))
 
     kwargs = {
         'preserve_thinking': preserve_reasoning,
     }
 
-    messages = (
-        message_history.copy()
-        if preserve_reasoning
-        else clear_reasoning(message_history)
-    )
+    messages = session_history_to_messages(session.history)
+
+    if not preserve_reasoning:
+        messages = clear_reasoning(messages)
 
     while turn < max_turns:
         try:
             completion_chunks = create_chat_completion(
                 api_base_url=api_base_url,
                 api_key=api_key,
-                model=model,
+                model=session.model,
                 messages=messages,
                 tools=function_tools,
                 response_format=response_format,
                 chat_template_kwargs=kwargs,
             )
 
-            response = _handle_completion_chunks(completion_chunks, tool_registry)
+            response = _handle_completion_chunks(
+                completion_chunks, session.tool_registry
+            )
         except NoFinishReasonError as e:
             raise CompletionError('Missing finish_reason') from e
 
@@ -385,14 +384,16 @@ def run_agent(
             if 'content' not in assistant_response:
                 raise CompletionError('missing content')
 
-            message_history.append(assistant_response)
+            session.history.append(completion_to_agent_message(response))
+            save_history(session)
             break
 
         elif response.finish_reason == 'tool_calls':
             if 'tool_calls' not in assistant_response:
                 raise CompletionError('missing tool_calls')
 
-            message_history.append(assistant_response)
+            session.history.append(completion_to_agent_message(response))
+            save_history(session)
 
             messages.append(
                 assistant_response
@@ -400,22 +401,23 @@ def run_agent(
                 else _remove_reasoning(assistant_response)
             )
 
-            tool_results: list[ToolMessage] = [
-                {
-                    'role': 'tool',
-                    'tool_call_id': tool_call['id'],
-                    'content': tool_registry.execute_tool(
-                        tool_call['function']['name'],
-                        tool_call['function']['arguments'],
-                    ),
-                }
+            if session.tool_registry is None:
+                logger.error('Model returned tool calls but no tool registry available')
+                raise CompletionError('Unexpected tool call')
+
+            tool_results: list[ToolResult] = [
+                session.tool_registry.execute_tool(tool_call)
                 for tool_call in assistant_response['tool_calls']
             ]
-            message_history.extend(tool_results)
-            messages.extend(tool_results)
+            session.history.extend(tool_results)
+            save_history(session)
+
+            tool_messages = [tool_result['message'] for tool_result in tool_results]
+
+            messages.extend(tool_messages)
 
             if show_tool_result:
-                display_tool_result(tool_results)
+                display_tool_result(tool_messages)
 
         elif response.finish_reason == 'length':
             raise TokenLimitError(

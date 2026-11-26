@@ -1,190 +1,270 @@
 import json
 import sqlite3
-import time
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import IntEnum
 from logging import getLogger
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NamedTuple
+from uuid import uuid4
 
-from ok_agent.config import get_state_dir
-from ok_agent.db import get_db_connection
 from ok_agent.llama_cpp.types import Message
 from ok_agent.llama_cpp.utils import ModelFetchError, get_models
 from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
+from ok_agent.types import AgentMessage, SystemMessage, ToolResult, UserMessage
 from ok_agent.utils import display_text
 
 logger = getLogger(__name__)
 
 
-@dataclass
-class Session:
-    history_path: Path
-    project_path: Path
-    created_at: datetime
-    messages: list[Message]
-    model: str | None
-    models: list[str] | None
-    skills: list[SkillMetadata]
-    tool_registry: ToolRegistry
-    initial_query: str | None = None
-    is_resume: bool = False
-
-
-class SessionMetadata(TypedDict):
-    id: int
-    history_path: str
-    project_path: str
-    created_at: str
-    model: str | None
-    initial_query: str
+class SessionError(Exception):
+    """Common base class for session related exceptions."""
 
 
 class HistoryError(Exception):
     """Base class for history errors."""
 
 
-class HistoryReadError(HistoryError):
-    """Raised when fails to read history."""
+class SessionType(IntEnum):
+    INTERACTIVE = 0
+    SUBAGENT = 1
 
 
-def get_session_history_file() -> Path:
-    """Returns a new session history file."""
-    agent_dir = get_state_dir() / 'history'
-    agent_dir.mkdir(exist_ok=True)
-    time_ns = time.time_ns()
-    date = datetime.now(UTC).strftime('%Y-%m-%d-%H-%M')
-    filepath = agent_dir / f'{date} {time_ns}.jsonl'
-    return filepath
+class SessionEntry(NamedTuple):
+    id: str
+    title: str
 
 
-def read_history_file(path: Path) -> list[Message]:
-    """Returns message history from history file.
+type History = AgentMessage | ToolResult | UserMessage | SystemMessage
 
-    Args:
-        path: Path of the history file.
-    Raises:
-        HistoryReadError: if failed to read or parse history file.
-    """
-    messages: list[Message] = []
+
+@dataclass(slots=True)
+class Session:
+    id: str
+    project: str
+    created_at: int
+    history: list[History]
+    connection: sqlite3.Connection
+    session_type: SessionType = SessionType.INTERACTIVE
+    model: str | None = None
+    models: list[str] | None = None
+    skills: list[SkillMetadata] | None = None
+    tool_registry: ToolRegistry | None = None
+    title: str | None = None
+    saved_messages: int = 0
+
+
+def session_history_to_messages(history: list[History]) -> list[Message]:
+    return [entry['message'] for entry in history]
+
+
+def create_session(
+    connection: sqlite3.Connection,
+    project: str,
+    messages: list[History],
+    model: str | None = None,
+    models: list[str] | None = None,
+    skills: list[SkillMetadata] | None = None,
+    tool_registry: ToolRegistry | None = None,
+    title: str | None = None,
+):
+    created_at = int(datetime.now(UTC).timestamp())
+    session_id = str(uuid4())
     try:
-        with open(path) as f:
-            for line in f:
-                messages.append(json.loads(line.strip()))
-            return messages
-    except OSError as e:
-        raise HistoryReadError(str(e)) from e
-    except json.JSONDecodeError as e:
-        raise HistoryReadError(str(e)) from e
-
-
-def _save_session(session: Session) -> None:
-    connection = get_db_connection()
-    query = """
-    INSERT INTO session_metadata(history_path, project_path, initial_query, model, created_at)
-    VALUES (?, ?, ?, ?, ?);
-    """
-
-    try:
-        with closing(connection) as con, con:
-            con.execute(
-                query,
-                (
-                    str(session.history_path),
-                    str(session.project_path),
-                    session.initial_query,
-                    session.model,
-                    session.created_at,
-                ),
+        with connection as conn:
+            conn.execute(
+                """
+                INSERT INTO
+                    sessions(
+                        id,
+                        project,
+                        title,
+                        model,
+                        created_at
+                    )
+                VALUES
+                    (?, ?, ?, ?, ?);
+                """,
+                (session_id, project, title, model, created_at),
             )
     except sqlite3.Error as e:
-        logger.exception('Error while saving session')
-        display_text(str(e), style='ERROR')
+        logger.exception('failed to create session')
+        raise SessionError(f'Failed to create session: {e}') from e
+
+    return Session(
+        id=session_id,
+        project=project,
+        created_at=created_at,
+        history=messages,
+        connection=connection,
+        model=model,
+        models=models,
+        skills=skills,
+        tool_registry=tool_registry,
+        title=title,
+    )
 
 
-def save_history(session: Session) -> None:
-    """Save message history to file.
+def update_model(
+    conn: sqlite3.Connection,
+    session_id: str,
+    model: str,
+):
+    """Update session model."""
+    try:
+        with conn:
+            conn.execute(
+                """
+                UPDATE
+                    sessions
+                SET
+                    model = ?
+                WHERE
+                    id = ?
+                """,
+                (model, session_id),
+            )
+    except sqlite3.Error as e:
+        raise SessionError(f'Failed to update model: {e}') from e
 
-    Args:
-        messages: Message history.
-        path: Path for the history file.
-    """
-    if len(session.messages) <= 1:
-        logger.info('Skipping save history: history empty or system prompt only')
-        return
-    if session.initial_query is None:
-        logger.info('Skipping save history: missing initial query')
-        return
 
-    messages_jsonl = [json.dumps(message) for message in session.messages]
-    session.history_path.write_text('\n'.join(messages_jsonl), encoding='utf-8')
+def update_title(
+    conn: sqlite3.Connection,
+    session_id: str,
+    title: str,
+):
+    """Update session title."""
+    try:
+        with conn:
+            conn.execute(
+                """
+                UPDATE
+                    sessions
+                SET
+                    title = ?
+                WHERE
+                    id = ?
+                """,
+                (title, session_id),
+            )
 
-    if not session.is_resume:
-        _save_session(session)
+    except sqlite3.Error as e:
+        raise SessionError(f'Failed to update title: {e}') from e
 
 
 def find_sessions(
+    conn: sqlite3.Connection,
     find_in: Literal['all', 'cwd'] = 'cwd',
-) -> list[SessionMetadata]:
-    connection = get_db_connection()
-
-    with closing(connection) as con, con:
+) -> list[SessionEntry]:
+    with conn:
         if find_in == 'all':
-            cursor = con.execute("""
-                SELECT *
-                FROM session_metadata;
+            cursor = conn.execute("""
+                SELECT
+                    id, title
+                FROM
+                    sessions
+                WHERE
+                    title IS NOT NULL
+                ORDER BY
+                    created_at
                 """)
             sessions = cursor.fetchall()
         elif find_in == 'cwd':
             cwd = str(Path.cwd().resolve())
-            cursor = con.execute(
+            cursor = conn.execute(
                 """
-                SELECT *
-                FROM session_metadata
-                WHERE project_path = ?
-                ORDER BY created_at;
+                SELECT
+                    id, title
+                FROM
+                    sessions
+                WHERE
+                    project = ? AND title IS NOT NULL
+                ORDER BY
+                    created_at;
                 """,
                 (cwd,),
             )
             sessions = cursor.fetchall()
-        return sessions
+
+        return [SessionEntry(id=entry[0], title=entry[1]) for entry in sessions]
 
 
-def find_session(id: int) -> SessionMetadata | None:
+def find_session(connection: sqlite3.Connection, id: str) -> Session:
     """Find session metadata by id."""
-    connection = get_db_connection()
+    with connection as conn:
+        messages = _get_session_history(conn, id)
 
-    with closing(connection) as con, con:
-        cursor = con.execute(
+        cursor = conn.execute(
             """
-                SELECT *
-                FROM session_metadata
-                WHERE id = ?;
+                SELECT
+                    id,
+                    project,
+                    title,
+                    model,
+                    created_at
+                FROM
+                    sessions
+                WHERE
+                    id = ?;
                 """,
             (id,),
         )
-        return cursor.fetchone()
+        session = cursor.fetchone()
+        if not session:
+            raise SessionError(f"No session found with the id: '{id}'")
+
+        return Session(
+            id=session[0],
+            project=session[1],
+            title=session[2],
+            model=session[3],
+            connection=connection,
+            created_at=session[4],
+            history=messages,
+            saved_messages=len(messages),
+        )
 
 
-def get_previous_session() -> SessionMetadata | None:
+def get_previous_session(connection: sqlite3.Connection) -> Session:
     """Returns the previous session."""
-    connection = get_db_connection()
     cwd = str(Path.cwd().resolve())
 
-    with closing(connection) as con, con:
-        cursor = con.execute(
+    with connection as conn:
+        session_cur = conn.execute(
             """
-            SELECT *
-            FROM session_metadata
-            WHERE project_path = ?
-            ORDER BY created_at DESC
-            LIMIT 1;
-            """,
+                SELECT
+                    id,
+                    project,
+                    title,
+                    model,
+                    created_at
+                FROM
+                    sessions
+                WHERE
+                    project = ? and title is NOT NULL
+                ORDER BY
+                    created_at DESC
+                LIMIT 1;
+                """,
             (cwd,),
+        ).fetchone()
+        if not session_cur:
+            raise SessionError(f'No session found for this project: {cwd}')
+
+        id = session_cur[0]
+        messages = _get_session_history(conn, id)
+
+        return Session(
+            id=session_cur[0],
+            project=session_cur[1],
+            title=session_cur[2],
+            model=session_cur[3],
+            connection=connection,
+            created_at=session_cur[4],
+            history=messages,
+            saved_messages=len(messages),
         )
-        return cursor.fetchone()
 
 
 def refresh_models(session: Session, api_base_url: str, api_key: str) -> bool:
@@ -204,3 +284,75 @@ def refresh_models(session: Session, api_base_url: str, api_key: str) -> bool:
 
     session.models = models
     return True
+
+
+def save_history(session: Session):
+    """Save message to the database.
+
+    Args:
+        session: Session object containing history.
+    """
+    if not session.history:
+        logger.info('Skipped saving history: history empty')
+        return
+
+    try:
+        with session.connection as conn:
+            for idx, entry in enumerate(session.history):
+                if idx < session.saved_messages:
+                    continue
+
+                conn.execute(
+                    """
+                    INSERT INTO
+                        history (
+                            session_id,
+                            type,
+                            idx,
+                            message,
+                            metadata
+                        )
+                    VALUES
+                        (?, ?, ?, jsonb(?), jsonb(?));
+                    """,
+                    (
+                        session.id,
+                        entry['type'],
+                        idx,
+                        json.dumps(entry['message']),
+                        json.dumps(entry.get('metadata')),
+                    ),
+                )
+
+            session.saved_messages = len(session.history)
+    except sqlite3.Error as e:
+        err_msg = f'Failed to save history: {e}'
+        logger.error(err_msg)
+        display_text(err_msg, style='ERROR')
+
+
+def _get_session_history(conn: sqlite3.Connection, session_id: str) -> list[History]:
+    cursor = conn.execute(
+        """
+        SELECT
+            json_group_array(
+                json_object(
+                    'type', type,
+                    'message', json(message),
+                    'metadata', json(metadata)
+                )
+            )
+        FROM
+            history
+        WHERE
+            session_id = ?
+        """,
+        (session_id,),
+    ).fetchone()
+
+    if not cursor:
+        return []
+
+    history: list[History] = json.loads(cursor[0])
+
+    return history

@@ -4,24 +4,24 @@ import logging
 import sqlite3
 import termios
 import textwrap
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
 
 from ok_agent.agent import LimitError, NoResponseError, get_system_prompt, run_agent
 from ok_agent.commands import handle_commands
 from ok_agent.config import Config, ConfigError, get_config
+from ok_agent.db import init_db
 from ok_agent.llama_cpp.completions import CompletionError
 from ok_agent.loggers import setup_logging
 from ok_agent.session import (
-    HistoryReadError,
     Session,
+    SessionError,
+    create_session,
     find_session,
     find_sessions,
     get_previous_session,
-    get_session_history_file,
-    read_history_file,
-    save_history,
+    session_history_to_messages,
+    update_title,
 )
 from ok_agent.skills import get_skills
 from ok_agent.temporary import temporary
@@ -33,7 +33,12 @@ from ok_agent.tools.edit_tool import edit_tool
 from ok_agent.tools.read_tool import read_tool
 from ok_agent.tools.shell_tool import shell_tool
 from ok_agent.tools.write_tool import write_tool
-from ok_agent.tui import disable_input, init_readline, replay_history, HistoryMalformedError
+from ok_agent.tui import (
+    HistoryMalformedError,
+    disable_input,
+    init_readline,
+    replay_history,
+)
 from ok_agent.utils import display_text
 
 logger = logging.getLogger(__name__)
@@ -72,15 +77,15 @@ def parse_args() -> argparse.Namespace:
         '-r',
         '--resume',
         nargs='?',
-        const=-1,
-        type=int,
+        const='previous',
+        type=str,
         metavar='SESSION_ID',
     )
 
     group.add_argument(
         '-L',
         '--list-history',
-        help='List history with session_id and the initial query.',
+        help='List history with session_id and the title.',
         nargs='?',
         const='cwd',
         choices=['all', 'cwd'],
@@ -90,9 +95,6 @@ def parse_args() -> argparse.Namespace:
 
 
 def apply_cli_overrides(config: Config, args: argparse.Namespace) -> None:
-    if args.model is not None:
-        config.model = args.model
-
     if args.api_base_url is not None:
         config.api_base_url = args.api_base_url
 
@@ -117,10 +119,8 @@ def repl(
 ):
     init_readline(session, config)
 
-    if not session.messages:
-        session.messages.append(get_system_prompt(session.skills))
-
-    atexit.register(save_history, session)
+    if not session.history:
+        session.history.append(get_system_prompt(session.skills))
 
     while True:
         query = input(config.prompt).strip()
@@ -142,18 +142,20 @@ def repl(
             display_text('Please select a model with /model command', 'WARNING')
             continue
 
-        if session.initial_query is None and query is not None:
-            session.initial_query = query
+        if session.title is None and query is not None:
+            session.title = query
+            try:
+                update_title(session.connection, session.id, session.title)
+            except SessionError as e:
+                display_text(str(e), style='ERROR')
 
         try:
             with disable_input():
                 run_agent(
                     query=query,
                     api_base_url=config.api_base_url,
+                    session=session,
                     api_key=config.api_key,
-                    tool_registry=session.tool_registry,
-                    model=session.model,
-                    message_history=session.messages,
                     max_turns=config.max_turns,
                     preserve_reasoning=config.preserve_reasoning,
                     show_tool_result=config.show_tool_result,
@@ -189,6 +191,8 @@ def app():
 
     apply_cli_overrides(config, args)
 
+    connection = init_db()
+
     tool_registry = ToolRegistry(
         [
             read_tool,
@@ -215,69 +219,66 @@ def app():
 
     if args.list_history:
         try:
-            history = find_sessions(find_in=args.list_history)
+            session_entries = find_sessions(connection, find_in=args.list_history)
         except sqlite3.Error as e:
             logger.exception('Failed list history')
             display_text(str(e), style='ERROR')
             raise SystemExit(1)
 
-        if not history:
-            display_text('No history found')
+        session_entries = [
+            entry for entry in session_entries if entry.title is not None
+        ]
+
+        if not session_entries:
+            display_text('No sessions found')
             raise SystemExit(1)
 
-        for entry in history:
-            short_prompt = textwrap.shorten(
-                entry['initial_query'], width=79, placeholder='...'
-            )
-            display_text(f'{entry["id"]}: {short_prompt}')
+        for entry in session_entries:
+            short_prompt = textwrap.shorten(entry.title, width=79, placeholder='...')
+            display_text(f'{entry.id}: {short_prompt}')
         return
 
-    session = Session(
-        history_path=get_session_history_file(),
-        project_path=Path.cwd(),
-        created_at=datetime.now(UTC),
-        model=config.model,
-        models=None,
-        skills=get_skills(),
-        tool_registry=tool_registry,
-        messages=[],
-    )
+    session = None
 
     if args.resume is not None:
         try:
-            if args.resume == -1:
-                prev_session = get_previous_session()
+            if args.resume == 'previous':
+                session = get_previous_session(connection)
             else:
-                prev_session = find_session(args.resume)
-        except sqlite3.Error as e:
-            logger.exception('Failed to resume')
+                session = find_session(connection, args.resume)
+
+            if session.model is None:
+                session.model = config.model
+
+        except (SessionError, sqlite3.Error) as e:
             display_text(str(e), style='ERROR')
             raise SystemExit(1)
 
-        if prev_session is None:
-            display_text('Session not found')
-            raise SystemExit(1)
+    if session is None:
+        session = create_session(
+            connection=connection,
+            project=str(Path.cwd().resolve()),
+            model=config.model,
+            models=None,
+            messages=[],
+        )
 
-        history_file = Path(prev_session['history_path'])
+    session.tool_registry = tool_registry
+    session.skills = get_skills()
+    session.connection = connection
 
-        try:
-            session.messages = read_history_file(history_file)
-        except HistoryReadError as e:
-            logger.exception('Failed to read history')
-            display_text(str(e), style='ERROR')
-            raise SystemExit(1)
-
-        session.history_path = history_file
-        session.is_resume = True
-
-        if args.model is None and (prev_model := prev_session.get('model')):
-            session.model = prev_model
+    if args.model:
+        session.model = args.model
 
     display_text('Ok Agent', bold=True)
 
-    if session.is_resume:
+    if len(session.history) > 1:
         try:
-            replay_history(session.messages, tool_registry, config)
+            replay_history(
+                session_history_to_messages(session.history),
+                tool_registry,
+                config,
+            )
         except HistoryMalformedError as e:
             display_text(str(e), style='ERROR')
             raise SystemExit(1)

@@ -124,9 +124,3 @@ def get_config() -> Config:
             message=str(e),
             path=str(config_file.resolve()),
         ) from e
-
-
-def get_state_dir() -> Path:
-    state_dir = Path(STATE_DIR).expanduser()
-    state_dir.mkdir(parents=True, exist_ok=True)
-    return state_dir

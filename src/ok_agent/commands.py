@@ -1,7 +1,7 @@
 from typing import NamedTuple
 
 from ok_agent.config import Config
-from ok_agent.session import Session, refresh_models
+from ok_agent.session import Session, SessionError, refresh_models, update_model
 from ok_agent.utils import display_text
 
 
@@ -30,6 +30,11 @@ def handle_model_command(session: Session, query: str, config: Config):
         return
 
     session.model = selected_model
+    try:
+        update_model(session.connection, session.id, selected_model)
+    except SessionError as e:
+        display_text(str(e), style='ERROR')
+
     display_text(f'Selected model: {selected_model}')
 
 
@@ -46,11 +51,11 @@ def handle_commands(
             display_text('Refreshed the model list')
 
     elif query == '/continue':
-        if not session.messages:
+        if not session.history:
             display_text('History empty', style='WARNING')
             return CommandResult(False)
 
-        previous_message = session.messages[-1]
+        previous_message = session.history[-1]['message']
         if previous_message['role'] in ['tool', 'user']:
             return CommandResult(True)
 

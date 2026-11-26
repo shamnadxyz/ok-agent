@@ -1,38 +1,36 @@
 import sqlite3
-from pathlib import Path
 
-from ok_agent.config import get_state_dir
+from ok_agent.constants import DB_PATH
 
 INIT_COMMANDS = """
-CREATE TABLE IF NOT EXISTS session_metadata(
-    id INTEGER PRIMARY KEY,
-    history_path TEXT NOT NULL,
-    project_path TEXT NOT NULL,
-    initial_query TEXT NOT NULL,
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    title TEXT,
     model TEXT,
-    created_at DATETIME NOT NULL
+    session_type INTEGER DEFAULT 0
+        CHECK (session_type IN (0, 1)),
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS history (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type in ('system_message', 'user_message', 'tool_result', 'agent_message')),
+    idx INTEGER NOT NULL,
+    message BLOB NOT NULL,
+    metadata BLOB,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (session_id, idx),
+    FOREIGN KEY (session_id) REFERENCES sessions(id)
 );
 """
 
 
-def get_db_path() -> Path:
-    state_dir = get_state_dir()
-    return state_dir / 'session.db'
-
-
-def dict_factory(cursor, row):
-    fields = [column[0] for column in cursor.description]
-    return {key: value for key, value in zip(fields, row)}
-
-
-def get_db_connection() -> sqlite3.Connection:
-    """Returns sqlite3 connection."""
-    db_path = get_db_path()
-
-    connection = sqlite3.connect(db_path)
-    connection.row_factory = dict_factory
-
-    with connection:
-        connection.execute(INIT_COMMANDS)
-
-    return connection
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    with conn:
+        conn.executescript(INIT_COMMANDS)
+    return conn
