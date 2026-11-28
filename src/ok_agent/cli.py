@@ -35,7 +35,6 @@ from ok_agent.tools.read_tool import read_tool
 from ok_agent.tools.shell_tool import shell_tool
 from ok_agent.tools.write_tool import write_tool
 from ok_agent.tui import (
-    HistoryMalformedError,
     disable_input,
     init_readline,
     replay_history,
@@ -279,15 +278,11 @@ def app():
     display_text('Ok Agent', bold=True)
 
     if len(session.history) > 1:
-        try:
-            replay_history(
-                session_history_to_messages(session.history),
-                tool_registry,
-                config,
-            )
-        except HistoryMalformedError as e:
-            display_text(str(e), style='ERROR')
-            raise SystemExit(1)
+        replay_history(
+            session_history_to_messages(session.history),
+            tool_registry,
+            config,
+        )
 
     atexit.register(temporary.remove_temp_files)
     try:

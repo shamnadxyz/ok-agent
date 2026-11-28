@@ -6,15 +6,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ok_agent.config import Config
-from ok_agent.llama_cpp.types import Message, MessageToolCall
+from ok_agent.llama_cpp.types import Message
 from ok_agent.session import Session, refresh_models
 from ok_agent.tools import ToolDisplayState, ToolRegistry, format_tool_call
 from ok_agent.tools.display import display_tool_result
 from ok_agent.utils import content_to_text, display_text
-
-
-class HistoryMalformedError(Exception):
-    """Raised when the message history is malformed."""
 
 
 @contextmanager
@@ -84,8 +80,6 @@ def replay_history(
     tool_registry: ToolRegistry,
     config: Config,
 ):
-    tool_call_map: dict[str, MessageToolCall] = {}
-
     for message in messages:
         match message['role']:
             case 'user':
@@ -94,21 +88,6 @@ def replay_history(
                 display_text(text)
 
             case 'tool':
-                tool_id = message['tool_call_id']
-                if tool_id not in tool_call_map:
-                    raise HistoryMalformedError(
-                        'Tool call not found for the tool result'
-                    )
-
-                tool_call = tool_call_map[tool_id]
-                if formatted_text := format_tool_call(
-                    argument_chunk=tool_call['function']['arguments'],
-                    tool_call=tool_call,
-                    state=ToolDisplayState({}),
-                    tool_registry=tool_registry,
-                ):
-                    display_text(formatted_text, end='')
-
                 if config.show_tool_result:
                     display_tool_result([message])
 
@@ -120,8 +99,14 @@ def replay_history(
                     display_text(message['content'])
 
                 if 'tool_calls' in message:
-                    for tool in message['tool_calls']:
-                        tool_call_map[tool['id']] = tool
+                    for tool_call in message['tool_calls']:
+                        if formatted_text := format_tool_call(
+                            argument_chunk=tool_call['function']['arguments'],
+                            tool_call=tool_call,
+                            state=ToolDisplayState({}),
+                            tool_registry=tool_registry,
+                        ):
+                            display_text(formatted_text, end='')
 
 
 def init_readline(session: Session, config: Config):
