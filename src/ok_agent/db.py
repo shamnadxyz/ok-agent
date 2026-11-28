@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS history (
 """
 
 
-def init_db():
+def init_db() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     with conn:
         conn.executescript(INIT_COMMANDS)
