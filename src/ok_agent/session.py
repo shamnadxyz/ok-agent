@@ -342,10 +342,16 @@ def _get_session_history(conn: sqlite3.Connection, session_id: str) -> list[Hist
                     'metadata', json(metadata)
                 )
             )
-        FROM
-            history
-        WHERE
-            session_id = ?
+        FROM (
+            SELECT
+                type, message, metadata
+            FROM
+                history
+            WHERE
+                session_id = ?
+            ORDER BY
+                idx
+        )
         """,
         (session_id,),
     ).fetchone()
