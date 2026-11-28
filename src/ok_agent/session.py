@@ -309,7 +309,8 @@ def save_history(session: Session):
                             metadata
                         )
                     VALUES
-                        (?, ?, ?, jsonb(?), jsonb(?));
+                        (?, ?, ?, jsonb(?), jsonb(?))
+                    ON CONFLICT (session_id, idx) DO NOTHING;
                     """,
                     (
                         session.id,
@@ -320,7 +321,7 @@ def save_history(session: Session):
                     ),
                 )
 
-            session.saved_messages = len(session.history)
+        session.saved_messages = len(session.history)
     except sqlite3.Error as e:
         err_msg = f'Failed to save history: {e}'
         logger.error(err_msg)

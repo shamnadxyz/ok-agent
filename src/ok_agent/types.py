@@ -5,7 +5,6 @@ import ok_agent.llama_cpp.types as lt
 
 
 class ToolStatus(IntEnum):
-    PENDING = -1
     SUCCESS = 0
     FAIL = 1
     INTERRUPTED = 2

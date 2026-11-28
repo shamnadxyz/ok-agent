@@ -22,9 +22,10 @@ from ok_agent.tools import (
     format_tool_call,
 )
 from ok_agent.tools.display import display_tool_result
-from ok_agent.types import SystemMessage, ToolResult
+from ok_agent.types import SystemMessage, ToolResult, ToolStatus
 from ok_agent.utils import (
     completion_to_agent_message,
+    create_tool_response,
     create_user_message,
     display_text,
 )
@@ -126,6 +127,31 @@ def clear_reasoning(messages: list[lt.Message]) -> list[lt.Message]:
         _remove_reasoning(message) if lt.is_assistant_message(message) else message
         for message in messages
     ]
+
+
+def _complete_tool_messages(messages: list[lt.Message]) -> list[lt.Message]:
+    """Return messages with a reply for each missing tool result."""
+    completed: list[lt.Message] = []
+    pending: dict[str, lt.ToolMessage] = {}
+
+    for message in messages:
+        if message['role'] == 'tool':
+            pending.pop(message['tool_call_id'], None)
+        else:
+            completed.extend(pending.values())
+            pending.clear()
+            if lt.is_assistant_message(message):
+                for call in message.get('tool_calls', []):
+                    call_id = call['id']
+                    pending[call_id] = {
+                        'role': 'tool',
+                        'tool_call_id': call_id,
+                        'content': 'aborted',
+                    }
+        completed.append(message)
+
+    completed.extend(pending.values())
+    return completed
 
 
 def _parse_tool_call_delta(
@@ -248,7 +274,7 @@ def _handle_completion_chunks(
 
         if 'tool_calls' in delta:
             if tool_registry is None:
-                raise CompletionError('Tool call found: available tools is None')
+                raise CompletionError('Unexpected tool call')
 
             _parse_tool_call_delta(
                 tool_calls=delta['tool_calls'],
@@ -362,7 +388,7 @@ def run_agent(
                 api_base_url=api_base_url,
                 api_key=api_key,
                 model=session.model,
-                messages=messages,
+                messages=_complete_tool_messages(messages),
                 tools=function_tools,
                 response_format=response_format,
                 chat_template_kwargs=kwargs,
@@ -392,28 +418,39 @@ def run_agent(
             if 'tool_calls' not in assistant_response:
                 raise CompletionError('missing tool_calls')
 
+            if session.tool_registry is None:
+                logger.error('Model returned tool calls but no tool registry available')
+                raise CompletionError('Unexpected tool call')
+
+            tool_calls = assistant_response['tool_calls']
             session.history.append(completion_to_agent_message(response))
-            save_history(session)
+            tool_results: list[ToolResult] = []
+
+            try:
+                save_history(session)
+
+                for tool_call in tool_calls:
+                    tool_results.append(session.tool_registry.execute_tool(tool_call))
+            except KeyboardInterrupt:
+                tool_results.extend(
+                    create_tool_response(
+                        tool_call=tool_call,
+                        content='aborted',
+                        status=ToolStatus.INTERRUPTED,
+                    )
+                    for tool_call in tool_calls[len(tool_results):]
+                )
+                raise
+            finally:
+                session.history.extend(tool_results)
+                save_history(session)
 
             messages.append(
                 assistant_response
                 if preserve_reasoning
                 else _remove_reasoning(assistant_response)
             )
-
-            if session.tool_registry is None:
-                logger.error('Model returned tool calls but no tool registry available')
-                raise CompletionError('Unexpected tool call')
-
-            tool_results: list[ToolResult] = [
-                session.tool_registry.execute_tool(tool_call)
-                for tool_call in assistant_response['tool_calls']
-            ]
-            session.history.extend(tool_results)
-            save_history(session)
-
-            tool_messages = [tool_result['message'] for tool_result in tool_results]
-
+            tool_messages = [result['message'] for result in tool_results]
             messages.extend(tool_messages)
 
             if show_tool_result:
