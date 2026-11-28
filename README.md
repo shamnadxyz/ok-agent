@@ -2,6 +2,11 @@
 
 A minimal CLI coding agent with **zero external package dependencies**.
 
+## Requirements
+
+- Python 3.13+
+- SQLite 3.45+
+
 ## Features
 
 ### Tools
