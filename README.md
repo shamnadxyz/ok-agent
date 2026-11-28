@@ -19,7 +19,7 @@ A minimal CLI coding agent with **zero external package dependencies**.
 ### Sessions
 
 - Scoped to working directory.
-- Message history is saved in `~/.local/state/ok/history` as jsonl files.
+- Message history is saved in `~/.local/state/ok/history.db`.
 - Resume sessions using `ok -r`, which by default resumes the previous session in the current working directory.
 
 ### Skills
