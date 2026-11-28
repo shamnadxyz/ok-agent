@@ -21,6 +21,7 @@ from ok_agent.session import (
     find_sessions,
     get_previous_session,
     session_history_to_messages,
+    update_model,
     update_title,
 )
 from ok_agent.skills import get_skills
@@ -267,8 +268,13 @@ def app():
     session.skills = get_skills()
     session.connection = connection
 
-    if args.model:
-        session.model = args.model
+    if args.model and args.model != session.model:
+        try:
+            update_model(session.connection, session.id, args.model)
+        except SessionError as e:
+            display_text(str(e), style='ERROR')
+        else:
+            session.model = args.model
 
     display_text('Ok Agent', bold=True)
 
