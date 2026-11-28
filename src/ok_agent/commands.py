@@ -32,10 +32,9 @@ def handle_model_command(session: Session, query: str, config: Config):
     session.model = selected_model
     try:
         update_model(session.connection, session.id, selected_model)
+        display_text(f'Selected model: {selected_model}')
     except SessionError as e:
         display_text(str(e), style='ERROR')
-
-    display_text(f'Selected model: {selected_model}')
 
 
 def handle_commands(
