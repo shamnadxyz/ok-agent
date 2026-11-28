@@ -192,8 +192,6 @@ def app():
 
     apply_cli_overrides(config, args)
 
-    connection = init_db()
-
     tool_registry = ToolRegistry(
         [
             read_tool,
@@ -217,6 +215,8 @@ def app():
     if args.list_tools:
         display_text('\n'.join(tool_registry.get_tools()))
         return
+
+    connection = init_db()
 
     if args.list_history:
         try:
