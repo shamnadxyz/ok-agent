@@ -22,10 +22,6 @@ class SessionError(Exception):
     """Common base class for session related exceptions."""
 
 
-class HistoryError(Exception):
-    """Base class for history errors."""
-
-
 class SessionType(IntEnum):
     INTERACTIVE = 0
     SUBAGENT = 1

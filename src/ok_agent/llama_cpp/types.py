@@ -97,8 +97,6 @@ class AssistantMessage(TypedDict):
 
 type Message = SystemMessage | UserMessage | AssistantMessage | ToolMessage
 
-type ToolCallMap = dict[int, MessageToolCallChunk]
-
 
 def is_assistant_message(message: Message) -> TypeGuard[AssistantMessage]:
     return message['role'] == 'assistant'

@@ -67,14 +67,6 @@ class ToolRegistry:
             start_time = time.perf_counter()
             content = tool.function(**args)
 
-        except TypeError as e:
-            err_msg = f'Inappropriate argument type: {e}'
-            return create_tool_response(
-                tool_call=tool_call,
-                content=err_msg,
-                status=ToolStatus.FAIL,
-            )
-
         except Exception as e:  # noqa: BLE001
             duration = time.perf_counter() - start_time
             err_msg = f'Tool call failed: {type(e).__name__}: {e}'
