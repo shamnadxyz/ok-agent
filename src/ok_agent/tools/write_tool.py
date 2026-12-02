@@ -35,8 +35,6 @@ def write_file(path: str, content: str) -> str:
         return f"write success: '{path}'"
     except OSError as e:
         return f"Failed to write file '{file.name}' {type(e).__name__} {e}"
-    except TypeError as e:
-        return f'Type Error: {type(e).__name__} {e}'
 
 
 format_spec = FormatSpec(
