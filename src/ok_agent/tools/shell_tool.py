@@ -89,7 +89,7 @@ def handle_output(
         return f'Output got truncated\nOutput:\n{truncated_output}'
 
 
-def execute_shell_command(command: str, timeout: int = 10) -> str:
+def execute_shell_command(command: str, timeout: float = 10.0) -> str:
     try:
         result = subprocess.run(
             ['sh', '-c', command],
