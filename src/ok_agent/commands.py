@@ -1,7 +1,15 @@
 from typing import NamedTuple
 
 from ok_agent.config import Config
-from ok_agent.session import Session, SessionError, refresh_models, update_model
+from ok_agent.llama_cpp.models import (
+    ModelLoadError,
+    ModelProgressError,
+    ModelUnloadError,
+    display_model_progress,
+    load_model,
+    unload_model,
+)
+from ok_agent.session import Session, SessionError, refresh_models, set_model
 from ok_agent.utils import display_text
 
 
@@ -10,10 +18,51 @@ class CommandResult(NamedTuple):
     query: str | None = None
 
 
-def handle_model_command(session: Session, query: str, config: Config):
-    if session.models is None and not refresh_models(
-        session, config.api_base_url, config.api_key
-    ):
+def handle_model_unload(session: Session, query: str, config: Config):
+    selected_model = query.removeprefix('/unload').strip()
+
+    if selected_model == '':
+        display_text('Please pass the model id')
+        return
+
+    try:
+        unload_model(selected_model, config.llama_server_url, config.api_key)
+    except ModelUnloadError as e:
+        display_text(f'unloading model failed: {e}', style='ERROR')
+        return
+
+    refresh_models(session, config.llama_server_url, config.api_key)
+
+
+def handle_model_load(session: Session, query: str, config: Config):
+    selected_model = query.removeprefix('/load').strip()
+
+    if selected_model == '':
+        display_text('Please pass the model id')
+        return
+
+    try:
+        load_model(selected_model, config.llama_server_url, config.api_key)
+    except ModelLoadError as e:
+        display_text(f'loading model failed: {e}', style='ERROR')
+        return
+
+    try:
+        display_model_progress(config.llama_server_url, config.api_key)
+    except ModelProgressError as e:
+        display_text(str(e), style='ERROR')
+
+    refresh_models(session, config.llama_server_url, config.api_key)
+
+
+def handle_model_command(session: Session, query: str):
+    if session.loaded_models is None:
+        display_text(
+            'completion failed: models list empty\n'
+            'Refresh loaded model list using `/refresh-models`\n'
+            'Load models using `/load` command.',
+            style='WARNING',
+        )
         return
 
     selected_model = query.removeprefix('/model').strip()
@@ -22,17 +71,17 @@ def handle_model_command(session: Session, query: str, config: Config):
         display_text('Please pass the model id')
         return
 
-    if selected_model == session.model:
-        return
-
-    if not session.models or selected_model not in session.models:
+    if not session.loaded_models or selected_model not in session.loaded_models:
         display_text(f"model '{selected_model}' not found", 'ERROR')
         return
 
-    session.model = selected_model
+    model = session.loaded_models[selected_model]
+
+    if model == session.model:
+        return
+
     try:
-        update_model(session.connection, session.id, selected_model)
-        display_text(f'Selected model: {selected_model}')
+        set_model(session, model)
     except SessionError as e:
         display_text(str(e), style='ERROR')
 
@@ -43,10 +92,16 @@ def handle_commands(
     config: Config,
 ) -> CommandResult:
     if query.startswith('/model'):
-        handle_model_command(session, query, config)
+        handle_model_command(session, query)
+
+    elif query.startswith('/load'):
+        handle_model_load(session, query, config)
+
+    elif query.startswith('/unload'):
+        handle_model_unload(session, query, config)
 
     elif query.startswith('/refresh-models'):
-        if refresh_models(session, config.api_base_url, config.api_key):
+        if refresh_models(session, config.llama_server_url, config.api_key):
             display_text('Refreshed the model list')
 
     elif query == '/continue':

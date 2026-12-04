@@ -22,12 +22,13 @@ from ok_agent.tools import (
     format_tool_call,
 )
 from ok_agent.tools.display import display_tool_result
-from ok_agent.types import SystemMessage, ToolResult, ToolStatus
+from ok_agent.types import ModelResponse, SystemMessage, ToolResult, ToolStatus
 from ok_agent.utils import (
-    completion_to_agent_message,
     create_tool_response,
     create_user_message,
     display_text,
+    get_total_tokens,
+    model_response_to_agent_message,
 )
 
 logger = getLogger(__name__)
@@ -206,7 +207,7 @@ def _parse_tool_call_delta(
 def _handle_completion_chunks(
     chunks: Generator[lt.ChatCompletionChunk],
     tool_registry: ToolRegistry | None = None,
-) -> lt.Completion:
+) -> ModelResponse:
     finish_reason: lt.FinishReason | None = None
     model: str | None = None
     completion_id: str | None = None
@@ -313,7 +314,7 @@ def _handle_completion_chunks(
     if completion_id is None:
         raise CompletionError("field 'id' is missing")
 
-    return lt.Completion(
+    return ModelResponse(
         id=completion_id,
         message=assistant_message,
         finish_reason=finish_reason,
@@ -326,7 +327,7 @@ def _handle_completion_chunks(
 
 
 def run_agent(
-    api_base_url: str,
+    llama_server_url: str,
     api_key: str,
     session: Session,
     preserve_reasoning: bool,
@@ -338,7 +339,7 @@ def run_agent(
     """Send query to the agent.
 
     Args:
-        api_base_url: OpenAI compatible API endpoint.
+        llama_server_url: OpenAI compatible API endpoint.
         api_key: API key.
         query: Query to send.
         preserve_reasoning: whether to send back the reasoning content.
@@ -372,6 +373,7 @@ def run_agent(
 
     if query:
         session.history.append(create_user_message(query))
+        save_history(session)
 
     kwargs = {
         'preserve_thinking': preserve_reasoning,
@@ -385,9 +387,9 @@ def run_agent(
     while turn < max_turns:
         try:
             completion_chunks = create_chat_completion(
-                api_base_url=api_base_url,
+                llama_server_url=llama_server_url,
                 api_key=api_key,
-                model=session.model,
+                model=session.model['id'],
                 messages=_complete_tool_messages(messages),
                 tools=function_tools,
                 response_format=response_format,
@@ -402,6 +404,9 @@ def run_agent(
 
         assistant_response = response.message
 
+        if total_tokens := get_total_tokens(response):
+            session.total_tokens = total_tokens
+
         # Store content response for returning as the final response
         if 'content' in assistant_response:
             message = assistant_response['content']
@@ -410,7 +415,7 @@ def run_agent(
             if 'content' not in assistant_response:
                 raise CompletionError('missing content')
 
-            session.history.append(completion_to_agent_message(response))
+            session.history.append(model_response_to_agent_message(response))
             save_history(session)
             break
 
@@ -423,7 +428,7 @@ def run_agent(
                 raise CompletionError('Unexpected tool call')
 
             tool_calls = assistant_response['tool_calls']
-            session.history.append(completion_to_agent_message(response))
+            session.history.append(model_response_to_agent_message(response))
             tool_results: list[ToolResult] = []
 
             try:
@@ -438,7 +443,7 @@ def run_agent(
                         content='aborted',
                         status=ToolStatus.INTERRUPTED,
                     )
-                    for tool_call in tool_calls[len(tool_results):]
+                    for tool_call in tool_calls[len(tool_results) :]
                 )
                 raise
             finally:

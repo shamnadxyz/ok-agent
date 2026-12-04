@@ -1,7 +1,24 @@
-from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict, TypeGuard, TypeIs
 
 from ok_agent.validator import JSONSchema
+
+type Endpoint = Literal[
+    '/v1/models',
+    '/v1/chat/completions',
+    '/models/load',
+    '/models/unload',
+    '/models/sse',
+]
+type Method = Literal['GET', 'POST']
+
+
+class Model(TypedDict):
+    id: str
+    input_modalities: list[str]
+    context_window: int
+
+
+type Models = dict[str, Model]
 
 type Role = Literal['developer', 'system', 'user', 'assistant', 'tool']
 
@@ -175,20 +192,54 @@ class ErrorEvent(TypedDict):
     error: ServerError
 
 
+type ModelLoadStage = Literal['text_model', 'spec_model', 'mmproj_model']
+
+
+class ModelsSseProgress(TypedDict):
+    stages: list[ModelLoadStage]
+    current: ModelLoadStage
+    value: float
+
+
+type ServerModelStatus = Literal[
+    'download_failed',
+    'download_finished',
+    'downloaded',
+    'downloading',
+    'failed',
+    'incomplete',
+    'loaded',
+    'loading',
+    'sleeping',
+    'unloaded',
+]
+
+type ModelSseEventType = Literal[
+    'download_failed',
+    'download_finished',
+    'download_progress',
+    'model_remove',
+    'model_status',
+    'models_reload',
+    'status_change',
+    'status_update',
+]
+
+
+class ModelsSseData(TypedDict):
+    status: ServerModelStatus
+    progress: NotRequired[ModelsSseProgress]
+    exit_code: NotRequired[int]
+
+
+class ModelSseEvent(TypedDict):
+    model: str
+    event: ModelSseEventType
+    data: NotRequired[ModelsSseData]
+
+
 type ChatCompletionEvent = ChatCompletionChunk | ErrorEvent
 
 
 def is_error_event(event: ChatCompletionEvent) -> TypeIs[ErrorEvent]:
     return 'error' in event
-
-
-@dataclass(slots=False, frozen=True)
-class Completion:
-    id: str
-    message: AssistantMessage
-    finish_reason: FinishReason
-    model: str
-    created: int
-    finished: int
-    timings: CompletionTimings | None = None
-    usage: CompletionUsage | None = None

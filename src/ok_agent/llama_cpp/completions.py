@@ -30,7 +30,7 @@ class NoFinishReasonError(Exception):
 
 
 def create_chat_completion(
-    api_base_url: str,
+    llama_server_url: str,
     api_key: str,
     model: str,
     messages: list[Message],
@@ -42,7 +42,7 @@ def create_chat_completion(
     """Create chat completion request to OpenAI compatible endpoint.
 
     Args:
-        api_base_url: OpenAI compatible API endpoint.
+        llama_server_url: OpenAI compatible API endpoint.
         api_key: API key.
         model: Model ID.
         messages: Message history.
@@ -84,9 +84,9 @@ def create_chat_completion(
     logger.debug('data: %s', data)
 
     request = build_request(
-        api_base_url=api_base_url,
+        llama_server_url=llama_server_url,
         api_key=api_key,
-        endpoint='/chat/completions',
+        endpoint='/v1/chat/completions',
         data=data.encode('utf-8'),
         method='POST',
     )

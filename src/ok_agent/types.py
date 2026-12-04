@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import Literal, NotRequired, TypedDict
 
@@ -55,3 +56,15 @@ class AgentMessage(TypedDict):
     type: Literal['agent_message']
     message: lt.AssistantMessage
     metadata: AgentResponseMetadata
+
+
+@dataclass(slots=False, frozen=True)
+class ModelResponse:
+    id: str
+    message: lt.AssistantMessage
+    finish_reason: lt.FinishReason
+    model: str
+    created: int
+    finished: int
+    timings: lt.CompletionTimings | None = None
+    usage: lt.CompletionUsage | None = None

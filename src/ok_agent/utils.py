@@ -11,8 +11,14 @@ from ok_agent.ansi_sequences import (
     BRIGHT_YELLOW,
     RESET,
 )
-from ok_agent.llama_cpp.types import Completion, Content, MessageToolCall
-from ok_agent.types import AgentMessage, ToolResult, ToolStatus, UserMessage
+from ok_agent.llama_cpp.types import Content, MessageToolCall
+from ok_agent.types import (
+    AgentMessage,
+    ModelResponse,
+    ToolResult,
+    ToolStatus,
+    UserMessage,
+)
 
 logger = getLogger(__name__)
 
@@ -99,21 +105,36 @@ def create_user_message(content: str) -> UserMessage:
     }
 
 
-def completion_to_agent_message(completion: Completion) -> AgentMessage:
+def model_response_to_agent_message(response: ModelResponse) -> AgentMessage:
     agent_message: AgentMessage = {
         'type': 'agent_message',
-        'message': completion.message,
+        'message': response.message,
         'metadata': {
-            'finish_reason': completion.finish_reason,
-            'model': completion.model,
-            'created': completion.created,
-            'finished': completion.finished,
+            'finish_reason': response.finish_reason,
+            'model': response.model,
+            'created': response.created,
+            'finished': response.finished,
         },
     }
-    if completion.timings:
-        agent_message['metadata']['timings'] = completion.timings
+    if response.timings:
+        agent_message['metadata']['timings'] = response.timings
 
-    if completion.usage:
-        agent_message['metadata']['usage'] = completion.usage
+    if response.usage:
+        agent_message['metadata']['usage'] = response.usage
 
     return agent_message
+
+def get_total_tokens(response: ModelResponse) -> int | None:
+    if response.usage:
+        return response.usage['total_tokens']
+    elif response.timings:
+        return (
+            response.timings['cache_n']
+            + response.timings['prompt_n']
+            + response.timings['predicted_n']
+        )
+    return None
+
+def delete_line():
+    display_text('\033[2K', end='')
+    display_text('\033[G', end='')

@@ -12,16 +12,19 @@ from ok_agent.commands import handle_commands
 from ok_agent.config import Config, ConfigError, get_config
 from ok_agent.db import init_db
 from ok_agent.llama_cpp.completions import CompletionError
+from ok_agent.llama_cpp.models import ModelsFetchError, get_loaded_models
+from ok_agent.llama_cpp.types import Model
 from ok_agent.loggers import setup_logging
 from ok_agent.session import (
     Session,
     SessionError,
     create_session,
+    display_session_info,
     find_session,
     find_sessions,
     get_previous_session,
     session_history_to_messages,
-    update_model,
+    set_model,
     update_title,
 )
 from ok_agent.skills import get_skills
@@ -50,7 +53,7 @@ def parse_args() -> argparse.Namespace:
     )
 
     parser.add_argument('-m', '--model', metavar='MODEL_ID')
-    parser.add_argument('--api-base-url')
+    parser.add_argument('--llama-server-url')
     parser.add_argument(
         '--preserve-reasoning',
         action='store_true',
@@ -95,8 +98,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def apply_cli_overrides(config: Config, args: argparse.Namespace) -> None:
-    if args.api_base_url is not None:
-        config.api_base_url = args.api_base_url
+    if args.llama_server_url is not None:
+        config.llama_server_url = args.llama_server_url
 
     if args.api_key is not None:
         config.api_key = args.api_key
@@ -113,6 +116,18 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> None:
             config.max_turns = args.max_turns
 
 
+def get_model(session: Session, model: str) -> Model:
+    if session.loaded_models is None:
+        display_text(f"failed to set model '{model}': model list empty", style='ERROR')
+        raise SystemExit(1)
+
+    if model not in session.loaded_models:
+        display_text(f"failed to set model '{model}': model not found", style='ERROR')
+        raise SystemExit(1)
+
+    return session.loaded_models[model]
+
+
 def repl(
     session: Session,
     config: Config,
@@ -123,6 +138,8 @@ def repl(
         session.history.append(get_system_prompt(session.skills))
 
     while True:
+        display_text()
+        display_session_info(session)
         query = input(config.prompt).strip()
 
         if query.lower() == 'exit':
@@ -153,7 +170,7 @@ def repl(
             with disable_input():
                 run_agent(
                     query=query,
-                    api_base_url=config.api_base_url,
+                    llama_server_url=config.llama_server_url,
                     session=session,
                     api_key=config.api_key,
                     max_turns=config.max_turns,
@@ -175,7 +192,7 @@ def app():
     try:
         config = get_config()
     except ConfigError as e:
-        display_text(f'{e.path}: {e}', 'ERROR')
+        display_text(str(e), 'ERROR')
         raise SystemExit(1)
 
     setup_logging(
@@ -247,10 +264,11 @@ def app():
             else:
                 session = find_session(connection, args.resume)
 
-            if session.model is None:
-                session.model = config.model
+            if session.model is None and config.model is not None:
+                set_model(session, config.model)
 
         except (SessionError, sqlite3.Error) as e:
+            logger.exception('failed to resume session')
             display_text(str(e), style='ERROR')
             raise SystemExit(1)
 
@@ -259,7 +277,6 @@ def app():
             connection=connection,
             project=str(Path.cwd().resolve()),
             model=config.model,
-            models=None,
             messages=[],
         )
 
@@ -267,13 +284,19 @@ def app():
     session.skills = get_skills()
     session.connection = connection
 
-    if args.model and args.model != session.model:
+    try:
+        session.loaded_models = get_loaded_models(
+            config.llama_server_url, config.api_key
+        )
+    except ModelsFetchError as e:
+        display_text(f'failed to fetch models: {e}', style='ERROR')
+
+    if args.model and (session.model is None or args.model != session.model['id']):
+        model = get_model(session, args.model)
         try:
-            update_model(session.connection, session.id, args.model)
+            set_model(session, model)
         except SessionError as e:
             display_text(str(e), style='ERROR')
-        else:
-            session.model = args.model
 
     display_text('Ok Agent', bold=True)
 

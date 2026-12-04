@@ -1,11 +1,11 @@
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from ok_agent.constants import PROGRAM_NAME, STATE_DIR
-from ok_agent.utils import display_text
+from ok_agent.llama_cpp.types import Model
 from ok_agent.validator import ObjectSchema
 from ok_agent.validator import validate_object as validate_config
 from ok_agent.validator.validator import ValidationError
@@ -13,11 +13,19 @@ from ok_agent.validator.validator import ValidationError
 CONFIG_SCHEMA: ObjectSchema = {
     'type': 'object',
     'properties': {
-        'api_base_url': {'type': 'string'},
+        'llama_server_url': {'type': 'string'},
         'api_key': {'type': 'string'},
         'prompt_history_length': {'type': 'integer'},
         'preserve_reasoning': {'type': 'boolean'},
-        'model': {'type': 'string'},
+        'model': {
+            'type': 'object',
+            'properties': {
+                'id': {'type': 'string'},
+                'context_window': {'type': 'integer'},
+                'input_modalities': {'type': 'array', 'items': {'type': 'string'}},
+            },
+            'required': ['id', 'context_window', 'input_modalities'],
+        },
         'prompt': {'type': 'string'},
         'max_turns': {'type': 'integer', 'minimum': 1},
         'show_tool_result': {'type': 'boolean'},
@@ -31,18 +39,18 @@ CONFIG_SCHEMA: ObjectSchema = {
         },
         'log_disable': {'type': 'boolean'},
     },
-    'required': ['api_base_url'],
+    'required': ['llama_server_url'],
     'additionalProperties': False,
 }
 
 
 @dataclass
 class Config:
-    api_base_url: str
+    llama_server_url: str
     api_key: str = ''
     preserve_reasoning: bool = False
     prompt_history_length: int = 1000
-    model: str | None = None
+    model: Model | None = None
     prompt: str = '> '
     max_turns: int = 15
     show_tool_result: bool = True
@@ -72,32 +80,7 @@ def get_config_path() -> Path:
 
 
 class ConfigError(ValidationError):
-    def __init__(self, message: str, path: str):
-        self.path = path
-        super().__init__(message)
-
-
-def _create_config(config_file: Path) -> dict:
-    """Initialize the configuration file."""
-    config_file.parent.mkdir(parents=True, exist_ok=True)
-    display_text('Press enter for accepting the default')
-
-    default_base_url = 'http://localhost:9931/v1'
-    api_base_url = input(f"llama.cpp base url (default: '{default_base_url}'): ")
-    api_key = input("llama.cpp API key (default: ''): ")
-    default_model = 'llama'
-    model_id = input(f"model id: (default: '{default_model}'): ")
-
-    config = asdict(
-        Config(
-            api_base_url=api_base_url or default_base_url,
-            api_key=api_key,
-            model=model_id or default_model,
-            prompt='❯ ',
-        )
-    )
-    config_file.write_text(json.dumps(config, indent=2), encoding='utf-8')
-    return config
+    """Configuration file related errors."""
 
 
 def get_config() -> Config:
@@ -105,22 +88,19 @@ def get_config() -> Config:
 
     Raises:
         ConfigError: If configuration cannot be read, created, or validated.
+        FileNotFoundError
     """
     config_file = get_config_path()
 
     try:
-        if config_file.exists():
-            with open(config_file, encoding='utf-8') as f:
-                config = json.load(f)
-        else:
-            config = _create_config(config_file)
+        if not config_file.exists():
+            raise FileNotFoundError('configuration file not found')
+        with open(config_file, encoding='utf-8') as f:
+            config = json.load(f)
 
         if not isinstance(config, dict):
             raise ValidationError('Configuration must be a JSON object')
         validate_config(config, CONFIG_SCHEMA)
         return Config(**config)
     except (ValidationError, json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
-        raise ConfigError(
-            message=str(e),
-            path=str(config_file.resolve()),
-        ) from e
+        raise ConfigError(e) from e
