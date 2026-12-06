@@ -124,6 +124,7 @@ def model_response_to_agent_message(response: ModelResponse) -> AgentMessage:
 
     return agent_message
 
+
 def get_total_tokens(response: ModelResponse) -> int | None:
     if response.usage:
         return response.usage['total_tokens']
@@ -134,6 +135,7 @@ def get_total_tokens(response: ModelResponse) -> int | None:
             + response.timings['predicted_n']
         )
     return None
+
 
 def delete_line():
     display_text('\033[2K', end='')

@@ -13,6 +13,7 @@ from ok_agent.llama_cpp.completions import (
 from ok_agent.llama_cpp.tools import (
     tool_to_function_tool,
 )
+from ok_agent.llama_cpp.types import MessageToolCallChunk
 from ok_agent.session import Session, save_history, session_history_to_messages
 from ok_agent.skills import SkillMetadata, skills_to_xml
 from ok_agent.tools import (
@@ -171,29 +172,29 @@ def _parse_tool_call_delta(
         if index not in tool_call_map:
             tool_call_map[index] = {
                 'index': index,
+                'function': {'name': '', 'arguments': ''},
             }
 
         if index not in display_states:
             display_states[index] = ToolDisplayState({})
 
+        partial_call = tool_call_map[index]
+
         if id is not None:
-            tool_call_map[index]['id'] = id
+            partial_call['id'] = id
 
         if tool_type is not None:
-            tool_call_map[index]['type'] = tool_type
+            partial_call['type'] = tool_type
 
         if function is not None:
             name = function.get('name')
             arguments = function.get('arguments')
 
-            if name is not None:
-                tool_call_map[index]['function'] = {
-                    'name': name,
-                    'arguments': '',
-                }
+            if name is not None and not partial_call['function']['name']:
+                partial_call['function']['name'] = name
 
             if arguments is not None:
-                tool_call_map[index]['function']['arguments'] += arguments
+                partial_call['function']['arguments'] += arguments
 
                 if text := format_tool_call(
                     argument_chunk=arguments,
@@ -202,6 +203,23 @@ def _parse_tool_call_delta(
                     tool_registry=tool_registry,
                 ):
                     display_text(text, end='')
+
+
+def _collect_tool_calls(tool_call_map: dict[int, MessageToolCallChunk]):
+    try:
+        return [
+            {
+                'id': chunk['id'],
+                'type': chunk['type'],
+                'function': {
+                    'name': chunk['function']['name'],
+                    'arguments': chunk['function']['arguments'],
+                },
+            }
+            for _, chunk in sorted(tool_call_map.items())
+        ]
+    except KeyError as e:
+        raise CompletionError(f'tool call missing required field: {e}') from e
 
 
 def _handle_completion_chunks(
@@ -222,7 +240,7 @@ def _handle_completion_chunks(
     reasoning_complete = False
     content_complete = False
 
-    tool_calls_map: dict[int, lt.MessageToolCallChunk] = {}
+    tool_call_map: dict[int, lt.MessageToolCallChunk] = {}
     tool_display_states: ToolDisplayStates = {}
 
     assistant_message: lt.AssistantMessage = {'role': 'assistant'}
@@ -254,7 +272,7 @@ def _handle_completion_chunks(
         if stop_reason := choice.get('finish_reason'):
             finish_reason = stop_reason
 
-        delta = choice.get('delta')
+        delta = choice['delta']
 
         reasoning_delta = delta.get('reasoning_content')
         content_delta = delta.get('content')
@@ -279,7 +297,7 @@ def _handle_completion_chunks(
 
             _parse_tool_call_delta(
                 tool_calls=delta['tool_calls'],
-                tool_call_map=tool_calls_map,
+                tool_call_map=tool_call_map,
                 display_states=tool_display_states,
                 tool_registry=tool_registry,
             )
@@ -295,18 +313,8 @@ def _handle_completion_chunks(
     if content_parts:
         assistant_message['content'] = ''.join(content_parts)
 
-    if tool_calls_map:
-        assistant_message['tool_calls'] = [
-            {
-                'id': chunk['id'],
-                'type': chunk['type'],
-                'function': {
-                    'name': chunk['function']['name'],
-                    'arguments': chunk['function']['arguments'],
-                },
-            }
-            for _, chunk in sorted(tool_calls_map.items())
-        ]
+    if tool_call_map:
+        assistant_message['tool_calls'] = _collect_tool_calls(tool_call_map)
 
     if model is None:
         raise CompletionError("field 'model' is missing")
