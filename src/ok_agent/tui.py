@@ -106,7 +106,7 @@ def replay_history(
         match message['role']:
             case 'user':
                 text = content_to_text(message['content'])
-                display_text(f'{config.prompt}', 'SPECIAL', end='')
+                display_text(f'{config.prompt}', style='PRIMARY', end='')
                 display_text(text)
 
             case 'tool':
@@ -127,6 +127,7 @@ def replay_history(
                             tool_call=tool_call,
                             state=ToolDisplayState({}),
                             tool_registry=tool_registry,
+                            include_tool_call_id=config.show_tool_result,
                         ):
                             display_text(formatted_text, end='')
 

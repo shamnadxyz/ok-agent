@@ -5,6 +5,7 @@ from typing import Literal
 from ok_agent.ansi_sequences import (
     BOLD,
     BRIGHT_BLUE,
+    BRIGHT_CYAN,
     BRIGHT_GRAY,
     BRIGHT_GREEN,
     BRIGHT_RED,
@@ -22,14 +23,21 @@ from ok_agent.types import (
 
 logger = getLogger(__name__)
 
-type Style = Literal['ERROR', 'OK', 'WARNING', 'DIM', 'SPECIAL']
+type Style = Literal[
+    'ERROR',
+    'OK',
+    'WARNING',
+    'DIM',
+    'PRIMARY',
+    'SECONDARY',
+]
 
 
 def format_text(
     text: str = '',
     style: Style | None = None,
     bold: bool = False,
-):
+) -> str:
     """Returns text formatted with ANSI escape sequences."""
     if not sys.stdout.isatty():
         return text
@@ -49,8 +57,10 @@ def format_text(
             text = f'{BRIGHT_GREEN}{text}{RESET}'
         case 'WARNING':
             text = f'{BRIGHT_YELLOW}{text}{RESET}'
-        case 'SPECIAL':
+        case 'PRIMARY':
             text = f'{BRIGHT_BLUE}{text}{RESET}'
+        case 'SECONDARY':
+            text = f'{BRIGHT_CYAN}{text}{RESET}'
 
     return text
 

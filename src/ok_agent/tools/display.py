@@ -21,7 +21,17 @@ def format_tool_call(
     tool_call: MessageToolCallChunk | MessageToolCall,
     state: ToolDisplayState,
     tool_registry: ToolRegistry,
+    include_tool_call_id: bool,
 ) -> str | None:
+    """Format arguments for tool call as per the specfication.
+
+    Args:
+        argument_chunk: Tool call argument chunk.
+        tool_call: Message tool call.
+        state: For tracking the progress of printed arguments.
+        tool_registry: Registry of available tools.
+        include_tool_call_id: Whether to set tool call id as the suffix.
+    """
     function = tool_call['function']
 
     try:
@@ -38,6 +48,7 @@ def format_tool_call(
         tool_call_id=tool_call['id'],
         state=state,
         format_spec=format_spec,
+        include_tool_call_id=include_tool_call_id,
     )
 
 
@@ -46,14 +57,8 @@ def _format_tool_call(
     tool_call_id: str,
     state: ToolDisplayState,
     format_spec: FormatSpec,
+    include_tool_call_id: bool,
 ) -> str | None:
-    """Format argument for tool call as per the specfication.
-
-    Args:
-        arguments: Tool request JSON string.
-        format_spec: Specification for formatting the argument.
-        state: For tracking the progress of printed arguments.
-    """
     result = rescue_partial_json(arguments)
 
     try:
@@ -97,12 +102,12 @@ def _format_tool_call(
             state.current_argument = name
 
         if not state.initialized:
-            text_parts.extend(
-                [
-                    f'[{tool_call_id}]\n',
-                    format_text(format_spec.prefix, style='SPECIAL'),
-                ]
-            )
+            text_parts.append('\n')
+
+            if include_tool_call_id:
+                text_parts.append(format_text(f'[{tool_call_id}]\n', style='SECONDARY'))
+
+            text_parts.append(format_text(format_spec.prefix, style='PRIMARY'))
             state.initialized = True
 
         argument_length = len(value)
@@ -145,7 +150,7 @@ def display_tool_result(tool_results: list[ToolMessage]):
     show_id = len(tool_results) > 1
     for tool_result in tool_results:
         if show_id:
-            display_text(f'[{tool_result["tool_call_id"]}]')
+            display_text(f'[{tool_result["tool_call_id"]}]', style='SECONDARY')
 
         text = content_to_text(tool_result['content'])
         display_text(text)

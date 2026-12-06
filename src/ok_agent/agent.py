@@ -161,6 +161,7 @@ def _parse_tool_call_delta(
     tool_call_map: dict[int, lt.MessageToolCallChunk],
     display_states: ToolDisplayStates,
     tool_registry: ToolRegistry,
+    display_tool_call_id: bool,
 ) -> None:
     for tool_call in tool_calls:
         index = tool_call['index']
@@ -201,6 +202,7 @@ def _parse_tool_call_delta(
                     tool_call=tool_call_map[index],
                     state=display_states[index],
                     tool_registry=tool_registry,
+                    include_tool_call_id=display_tool_call_id,
                 ):
                     display_text(text, end='')
 
@@ -224,6 +226,7 @@ def _collect_tool_calls(tool_call_map: dict[int, MessageToolCallChunk]):
 
 def _handle_completion_chunks(
     chunks: Generator[lt.ChatCompletionChunk],
+    display_tool_call_id: bool,
     tool_registry: ToolRegistry | None = None,
 ) -> ModelResponse:
     finish_reason: lt.FinishReason | None = None
@@ -300,6 +303,7 @@ def _handle_completion_chunks(
                 tool_call_map=tool_call_map,
                 display_states=tool_display_states,
                 tool_registry=tool_registry,
+                display_tool_call_id=display_tool_call_id,
             )
 
     display_text()
@@ -405,7 +409,9 @@ def run_agent(
             )
 
             response = _handle_completion_chunks(
-                completion_chunks, session.tool_registry
+                chunks=completion_chunks,
+                display_tool_call_id=show_tool_result,
+                tool_registry=session.tool_registry,
             )
         except NoFinishReasonError as e:
             raise CompletionError('Missing finish_reason') from e
