@@ -1,19 +1,17 @@
 import json
 import sqlite3
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
 from enum import IntEnum
 from logging import getLogger
 from pathlib import Path
 from typing import Literal, NamedTuple
-from uuid import uuid4
 
-from ok_agent.llama_cpp.models import ModelsFetchError, get_loaded_models
-from ok_agent.llama_cpp.types import Message, Model, Models
+from ok_agent.llama_cpp.models import ModelsFetchError, get_models
+from ok_agent.llama_cpp.types import Message, Model
 from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
 from ok_agent.types import AgentMessage, SystemMessage, ToolResult, UserMessage
-from ok_agent.utils import display_text
+from ok_agent.utils import display_text, generate_uuid, unix_timestamp
 
 logger = getLogger(__name__)
 
@@ -37,14 +35,14 @@ type History = AgentMessage | ToolResult | UserMessage | SystemMessage
 
 @dataclass(slots=True)
 class Session:
-    id: str
     project: str
-    created_at: int
-    history: list[History]
     connection: sqlite3.Connection
+    history: list[History] = field(default_factory=list)
     session_type: SessionType = SessionType.INTERACTIVE
+    id: str = field(default_factory=generate_uuid)
+    created_at: int = field(default_factory=unix_timestamp)
     model: Model | None = None
-    loaded_models: Models | None = None
+    loaded_models: list[str] | None = None
     all_models: list[str] | None = None
     skills: list[SkillMetadata] | None = None
     tool_registry: ToolRegistry | None = None
@@ -54,11 +52,16 @@ class Session:
 
 
 def display_session_info(session: Session):
-    if not session.model:
+    if session.model is None:
         return
 
-    id = session.model['id']
-    context_window = session.model['context_window']
+    context_window = session.model.context_window
+
+    display_text(session.model.id, end=' ')
+
+    if not context_window:
+        display_text()
+        return
 
     kilo = 1024
 
@@ -67,121 +70,45 @@ def display_session_info(session: Session):
 
     usage_percentage = round((session.total_tokens / context_window) * 100)
 
-    display_text(f'{id} ({usage_k}k/{window_k}k) [{usage_percentage}%]')
+    display_text(f'({usage_k}k/{window_k}k) [{usage_percentage}%]')
 
 
 def session_history_to_messages(history: list[History]) -> list[Message]:
     return [entry['message'] for entry in history]
 
 
-def create_session(
-    connection: sqlite3.Connection,
-    project: str,
-    messages: list[History],
-    model: Model | None = None,
-    loaded_models: Models | None = None,
-    skills: list[SkillMetadata] | None = None,
-    tool_registry: ToolRegistry | None = None,
-    title: str | None = None,
-):
-    created_at = int(datetime.now(UTC).timestamp())
-    session_id = str(uuid4())
-    try:
-        with connection as conn:
-            conn.execute(
-                """
-                INSERT INTO
-                    sessions(
-                        id,
-                        project,
-                        title,
-                        model,
-                        created_at
-                    )
-                VALUES
-                    (?, ?, ?, jsonb(?), ?);
-                """,
-                (session_id, project, title, json.dumps(model), created_at),
-            )
-    except sqlite3.Error as e:
-        logger.exception('failed to create session')
-        raise SessionError(f'Failed to create session: {e}') from e
+def save_session(connection: sqlite3.Connection, session: Session):
+    """Save the session to the database."""
+    model_id = session.model.id if session.model else None
 
-    return Session(
-        id=session_id,
-        project=project,
-        created_at=created_at,
-        history=messages,
-        connection=connection,
-        model=model,
-        loaded_models=loaded_models,
-        skills=skills,
-        tool_registry=tool_registry,
-        title=title,
-    )
-
-
-def _update_model(
-    conn: sqlite3.Connection,
-    session_id: str,
-    model: Model,
-):
-    """Update session model."""
-    try:
-        with conn:
-            conn.execute(
-                """
-                UPDATE
-                    sessions
-                SET
-                    model = jsonb(?)
-                WHERE
-                    id = ?;
-                """,
-                (json.dumps(model), session_id),
-            )
-    except sqlite3.Error as e:
-        raise SessionError(f'Failed to update model: {e}') from e
-
-
-def set_model(session: Session, model: Model) -> None:
-    """Set the model used by the session.
-
-    Save the model to the database before updating the session.
-
-    Args:
-        session: Session to update.
-        model: Model to use in the session.
-
-    Raises:
-        SessionError: if saving the model fails.
-    """
-    _update_model(session.connection, session.id, model)
-    session.model = model
-
-
-def update_title(
-    conn: sqlite3.Connection,
-    session_id: str,
-    title: str,
-):
-    """Update session title."""
-    try:
-        with conn:
-            conn.execute(
-                """
-                UPDATE
-                    sessions
-                SET
-                    title = ?
-                WHERE
-                    id = ?
-                """,
-                (title, session_id),
-            )
-
-    except sqlite3.Error as e:
-        raise SessionError(f'Failed to update title: {e}') from e
+    with connection as conn:
+        conn.execute(
+            """
+            INSERT INTO
+                sessions(
+                    id,
+                    project,
+                    title,
+                    model,
+                    total_tokens,
+                    created_at
+                )
+            VALUES
+                (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET 
+                title = excluded.title,
+                model = excluded.model,
+                total_tokens = excluded.total_tokens;
+            """,
+            (
+                session.id,
+                session.project,
+                session.title,
+                model_id,
+                session.total_tokens,
+                session.created_at,
+            ),
+        )
 
 
 def find_sessions(
@@ -198,7 +125,7 @@ def find_sessions(
                 WHERE
                     title IS NOT NULL
                 ORDER BY
-                    created_at
+                    created_at;
                 """)
             sessions = cursor.fetchall()
         elif find_in == 'cwd':
@@ -232,7 +159,7 @@ def find_session(connection: sqlite3.Connection, id: str) -> Session:
                     id,
                     project,
                     title,
-                    json(model),
+                    model,
                     total_tokens,
                     created_at
                 FROM
@@ -242,23 +169,21 @@ def find_session(connection: sqlite3.Connection, id: str) -> Session:
                 """,
             (id,),
         )
-        session = cursor.fetchone()
-        if not session:
+        session_cur = cursor.fetchone()
+        if not session_cur:
             raise SessionError(f"No session found with the id: '{id}'")
 
-        model = session[3]
-
-        if model is not None:
-            model = json.loads(model)
+        model_id = session_cur[3]
+        model = Model(id=model_id) if model_id else None
 
         return Session(
-            id=session[0],
-            project=session[1],
-            title=session[2],
+            id=session_cur[0],
+            project=session_cur[1],
+            title=session_cur[2],
             model=model,
             connection=connection,
-            total_tokens=session[4],
-            created_at=session[5],
+            total_tokens=session_cur[4],
+            created_at=session_cur[5],
             history=messages,
             saved_messages=len(messages),
         )
@@ -275,7 +200,7 @@ def get_previous_session(connection: sqlite3.Connection) -> Session:
                     id,
                     project,
                     title,
-                    json(model),
+                    model,
                     total_tokens,
                     created_at
                 FROM
@@ -294,10 +219,8 @@ def get_previous_session(connection: sqlite3.Connection) -> Session:
         id = session_cur[0]
         messages = _get_session_history(conn, id)
 
-        model = session_cur[3]
-
-        if model is not None:
-            model = json.loads(model)
+        model_id = session_cur[3]
+        model = Model(id=model_id) if model_id else None
 
         return Session(
             id=session_cur[0],
@@ -321,28 +244,16 @@ def refresh_models(session: Session, llama_server_url: str, api_key: str) -> boo
         True if refresh was success otherwise False.
     """
     try:
-        models = get_loaded_models(llama_server_url, api_key)
+        session.all_models, session.loaded_models = get_models(
+            llama_server_url, api_key
+        )
+
     except ModelsFetchError as e:
-        logger.exception('Failed to update models')
+        logger.exception('Failed to refresh model list')
         display_text(str(e), 'ERROR')
         return False
 
-    session.loaded_models = models
     return True
-
-
-def _update_total_tokens(conn: sqlite3.Connection, session_id: str, total_tokens: int):
-    conn.execute(
-        """
-                UPDATE
-                    sessions
-                SET
-                    total_tokens = ?
-                WHERE
-                    id = ?;
-                """,
-        (total_tokens, session_id),
-    )
 
 
 def save_history(session: Session):
@@ -360,8 +271,7 @@ def save_history(session: Session):
 
     try:
         with session.connection as conn:
-            _update_total_tokens(conn, session.id, session.total_tokens)
-
+            save_session(conn, session)
             for idx, entry in enumerate(session.history):
                 if idx < session.saved_messages:
                     continue
@@ -416,7 +326,7 @@ def _get_session_history(conn: sqlite3.Connection, session_id: str) -> list[Hist
                 session_id = ?
             ORDER BY
                 idx
-        )
+        );
         """,
         (session_id,),
     ).fetchone()

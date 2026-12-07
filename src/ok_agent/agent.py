@@ -401,7 +401,7 @@ def run_agent(
             completion_chunks = create_chat_completion(
                 llama_server_url=llama_server_url,
                 api_key=api_key,
-                model=session.model['id'],
+                model=session.model.id,
                 messages=_complete_tool_messages(messages),
                 tools=function_tools,
                 response_format=response_format,

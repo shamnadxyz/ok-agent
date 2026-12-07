@@ -17,15 +17,7 @@ CONFIG_SCHEMA: ObjectSchema = {
         'api_key': {'type': 'string'},
         'prompt_history_length': {'type': 'integer'},
         'preserve_reasoning': {'type': 'boolean'},
-        'model': {
-            'type': 'object',
-            'properties': {
-                'id': {'type': 'string'},
-                'context_window': {'type': 'integer'},
-                'input_modalities': {'type': 'array', 'items': {'type': 'string'}},
-            },
-            'required': ['id', 'context_window', 'input_modalities'],
-        },
+        'model': {'type': 'string'},
         'prompt': {'type': 'string'},
         'max_turns': {'type': 'integer', 'minimum': 1},
         'show_tool_result': {'type': 'boolean'},
@@ -101,6 +93,10 @@ def get_config() -> Config:
         if not isinstance(config, dict):
             raise ValidationError('Configuration must be a JSON object')
         validate_config(config, CONFIG_SCHEMA)
+
+        if model := config.get('model'):
+            config['model'] = Model(id=model)
+
         return Config(**config)
     except (ValidationError, json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
         raise ConfigError(e) from e

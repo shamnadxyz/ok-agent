@@ -4,6 +4,7 @@ import logging
 import sqlite3
 import termios
 import textwrap
+from contextlib import suppress
 from pathlib import Path
 from urllib.error import URLError
 
@@ -12,20 +13,17 @@ from ok_agent.commands import handle_commands
 from ok_agent.config import Config, ConfigError, get_config
 from ok_agent.db import init_db
 from ok_agent.llama_cpp.completions import CompletionError
-from ok_agent.llama_cpp.models import ModelsFetchError, get_loaded_models
+from ok_agent.llama_cpp.models import ModelsFetchError, get_model_props, get_models
 from ok_agent.llama_cpp.types import Model
 from ok_agent.loggers import setup_logging
 from ok_agent.session import (
     Session,
     SessionError,
-    create_session,
     display_session_info,
     find_session,
     find_sessions,
     get_previous_session,
     session_history_to_messages,
-    set_model,
-    update_title,
 )
 from ok_agent.skills import get_skills
 from ok_agent.temporary import temporary
@@ -116,18 +114,6 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> None:
             config.max_turns = args.max_turns
 
 
-def get_model(session: Session, model: str) -> Model:
-    if session.loaded_models is None:
-        display_text(f"failed to set model '{model}': model list empty", style='ERROR')
-        raise SystemExit(1)
-
-    if model not in session.loaded_models:
-        display_text(f"failed to set model '{model}': model not found", style='ERROR')
-        raise SystemExit(1)
-
-    return session.loaded_models[model]
-
-
 def repl(
     session: Session,
     config: Config,
@@ -161,10 +147,6 @@ def repl(
 
         if session.title is None and query is not None:
             session.title = query
-            try:
-                update_title(session.connection, session.id, session.title)
-            except SessionError as e:
-                display_text(str(e), style='ERROR')
 
         try:
             with disable_input():
@@ -264,39 +246,41 @@ def app():
             else:
                 session = find_session(connection, args.resume)
 
-            if session.model is None and config.model is not None:
-                set_model(session, config.model)
-
         except (SessionError, sqlite3.Error) as e:
             logger.exception('failed to resume session')
             display_text(str(e), style='ERROR')
             raise SystemExit(1)
 
     if session is None:
-        session = create_session(
+        session = Session(
             connection=connection,
             project=str(Path.cwd().resolve()),
             model=config.model,
-            messages=[],
         )
 
     session.tool_registry = tool_registry
     session.skills = get_skills()
     session.connection = connection
 
-    try:
-        session.loaded_models = get_loaded_models(
+    with suppress(ModelsFetchError):
+        session.all_models, session.loaded_models = get_models(
             config.llama_server_url, config.api_key
         )
-    except ModelsFetchError as e:
-        display_text(f'failed to fetch models: {e}', style='ERROR')
 
-    if args.model and (session.model is None or args.model != session.model['id']):
-        model = get_model(session, args.model)
+    if args.model and (session.model is None or args.model != session.model.id):
+        session.model = Model(id=args.model)
+
+    if session.model is not None:
         try:
-            set_model(session, model)
-        except SessionError as e:
-            display_text(str(e), style='ERROR')
+            session.model = get_model_props(
+                model_id=session.model.id,
+                llama_server_url=config.llama_server_url,
+                api_key=config.api_key,
+            )
+        except ModelsFetchError as e:
+            display_text(
+                f"failed to fetch model '{session.model.id}': {e}", style='ERROR'
+            )
 
     display_text('Ok Agent', bold=True)
 

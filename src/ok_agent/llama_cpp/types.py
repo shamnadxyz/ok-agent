@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict, TypeGuard, TypeIs
 
 from ok_agent.validator import JSONSchema
@@ -8,17 +9,9 @@ type Endpoint = Literal[
     '/models/load',
     '/models/unload',
     '/models/sse',
+    '/props',
 ]
 type Method = Literal['GET', 'POST']
-
-
-class Model(TypedDict):
-    id: str
-    input_modalities: list[str]
-    context_window: int
-
-
-type Models = dict[str, Model]
 
 type Role = Literal['developer', 'system', 'user', 'assistant', 'tool']
 
@@ -243,3 +236,32 @@ type ChatCompletionEvent = ChatCompletionChunk | ErrorEvent
 
 def is_error_event(event: ChatCompletionEvent) -> TypeIs[ErrorEvent]:
     return 'error' in event
+
+
+class DefaultGenerationSettings(TypedDict):
+    n_ctx: int
+
+
+class Modalities(TypedDict):
+    vision: bool
+    audio: bool
+    video: bool
+
+
+class ChatTemplateCaps(TypedDict):
+    reasoning_effort_levels: list[str]
+    supports_preserve_reasoning: bool
+    supports_reasoning_effort: bool
+
+
+class LlamaCppServerProps(TypedDict):
+    default_generation_settings: DefaultGenerationSettings
+    modalities: Modalities
+    chat_template_caps: NotRequired[ChatTemplateCaps]
+
+
+@dataclass(slots=True, frozen=True)
+class Model:
+    id: str
+    modalities: Modalities | None = None
+    context_window: int | None = None

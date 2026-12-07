@@ -1,6 +1,8 @@
 import sys
+import time
 from logging import getLogger
 from typing import Literal
+from uuid import uuid4
 
 from ok_agent.ansi_sequences import (
     BOLD,
@@ -150,3 +152,11 @@ def get_total_tokens(response: ModelResponse) -> int | None:
 def delete_line():
     display_text('\033[2K', end='')
     display_text('\033[G', end='')
+
+
+def unix_timestamp() -> int:
+    return int(time.time())
+
+
+def generate_uuid() -> str:
+    return str(uuid4())

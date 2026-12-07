@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     project TEXT NOT NULL,
     title TEXT,
-    model BLOB,
+    model TEXT,
     session_type INTEGER DEFAULT 0
         CHECK (session_type IN (0, 1)),
     total_tokens INTEGER NOT NULL DEFAULT 0,

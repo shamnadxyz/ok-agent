@@ -1,7 +1,9 @@
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from logging import getLogger
+from typing import Any
 
 from ok_agent.llama_cpp.types import Endpoint, Method
 
@@ -28,9 +30,14 @@ def build_request(
     endpoint: Endpoint,
     api_key: str | None = None,
     data: bytes | None = None,
+    query_params: dict[str, Any] | None = None,
     method: Method = 'GET',
 ) -> urllib.request.Request:
-    url = f'{llama_server_url}{endpoint}'
+    if query_params is not None:
+        params = urllib.parse.urlencode(query_params)
+        url = f'{llama_server_url}{endpoint}?{params}'
+    else:
+        url = f'{llama_server_url}{endpoint}'
 
     request = urllib.request.Request(url, data=data, method=method)
 

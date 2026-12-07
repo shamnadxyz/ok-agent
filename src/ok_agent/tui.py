@@ -5,10 +5,10 @@ import termios
 from contextlib import contextmanager
 from pathlib import Path
 
+from ok_agent.commands import Command
 from ok_agent.config import Config
-from ok_agent.llama_cpp.models import ModelsFetchError, get_all_models
 from ok_agent.llama_cpp.types import Message
-from ok_agent.session import Session, refresh_models
+from ok_agent.session import Session
 from ok_agent.tools import ToolDisplayState, ToolRegistry, format_tool_call
 from ok_agent.tools.display import display_tool_result
 from ok_agent.utils import content_to_text, display_text
@@ -43,11 +43,8 @@ def disable_input():
         termios.tcflush(fd, termios.TCIFLUSH)
 
 
-def _init_completions(session: Session, config: Config):
-    commands = ['/model', '/continue', '/refresh-models', '/load', '/unload']
-
-    if session.model is None and session.loaded_models is None:
-        refresh_models(session, config.llama_server_url, config.api_key)
+def _init_completions(session: Session):
+    commands = [command.value for command in Command]
 
     if session.skills:
         commands.extend(f'/skill:{skill["name"]}' for skill in session.skills)
@@ -57,33 +54,29 @@ def _init_completions(session: Session, config: Config):
         if text == '':
             return None
 
-        if text.startswith('/load'):
+        if text.startswith(Command.LOAD_MODEL):
             if session.all_models is None:
-                try:
-                    session.all_models = get_all_models(
-                        config.llama_server_url, config.api_key
-                    )
-                except ModelsFetchError:
-                    display_text('\nfailed to fetch models\n', style='ERROR')
-                    return None
-
-            completions = [f'/load {model}' for model in session.all_models]
-
-        if text.startswith('/unload'):
-            if session.loaded_models is None:
-                refresh_models(session, config.llama_server_url, config.api_key)
-
-            if not session.loaded_models:
                 return None
 
-            completions = [f'/unload {model}' for model in session.loaded_models]
+            completions = [
+                f'{Command.LOAD_MODEL} {model}' for model in session.all_models
+            ]
 
-        if text.startswith('/model'):
+        if text.startswith(Command.UNLOAD_MODEL):
             if session.loaded_models is None:
-                refresh_models(session, config.llama_server_url, config.api_key)
+                return None
 
-            if session.loaded_models:
-                completions = [f'/model {model}' for model in session.loaded_models]
+            completions = [
+                f'{Command.UNLOAD_MODEL} {model}' for model in session.loaded_models
+            ]
+
+        if text.startswith(Command.SELECT_MODEL):
+            if session.loaded_models is None:
+                return None
+
+            completions = [
+                f'{Command.SELECT_MODEL} {model}' for model in session.loaded_models
+            ]
 
         candidates = [command for command in completions if command.startswith(text)]
 
@@ -161,4 +154,4 @@ def init_readline(session: Session, config: Config):
         readline.append_history_file(new_h_len - prev_h_len, histfile)
 
     atexit.register(save, h_len, histfile)
-    _init_completions(session, config)
+    _init_completions(session)

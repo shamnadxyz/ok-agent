@@ -4,7 +4,7 @@ import urllib.error
 import urllib.request
 from logging import getLogger
 
-from ok_agent.llama_cpp.types import Models
+from ok_agent.llama_cpp.types import LlamaCppServerProps, Model
 from ok_agent.llama_cpp.utils import build_request, get_response_error_message
 from ok_agent.sse import parse_event_stream
 from ok_agent.utils import delete_line, display_text
@@ -50,9 +50,7 @@ def load_model(
         urllib.request.urlopen(request, timeout=5)
 
     except urllib.error.HTTPError as e:
-        raise ModelLoadError(
-            f'Request failed (HTTP {e.code}): {get_response_error_message(e)}'
-        ) from e
+        raise ModelLoadError(get_response_error_message(e)) from e
     except (TimeoutError, urllib.error.URLError) as e:
         raise ModelLoadError(str(e)) from e
 
@@ -75,9 +73,7 @@ def unload_model(
         urllib.request.urlopen(request, timeout=5)
 
     except urllib.error.HTTPError as e:
-        raise ModelUnloadError(
-            f'Request failed (HTTP {e.code}): {get_response_error_message(e)}'
-        ) from e
+        raise ModelUnloadError(get_response_error_message(e)) from e
     except (TimeoutError, urllib.error.URLError) as e:
         raise ModelUnloadError(str(e)) from e
 
@@ -142,44 +138,31 @@ def display_model_progress(llama_server_url: str, api_key: str | None = None) ->
     delete_line()
 
 
-def get_loaded_models(llama_server_url: str, api_key: str | None = None) -> Models:
-    """Returns the info of loaded models.
+def get_models(
+    llama_server_url: str, api_key: str | None = None
+) -> tuple[list[str], list[str]]:
+    """Fetch models from the server.
 
     Args:
         llama_server_url: OpenAI compatible endpoint.
         api_key: API key.
 
-    Raises:
-        ModelsFetchError: if fails to fetch or parse the model list.
-    """
-    try:
-        data = _get_models(llama_server_url, api_key)
-
-        return {
-            entry['id']: {
-                'id': entry['id'],
-                'input_modalities': entry['architecture']['input_modalities'],
-                'context_window': entry['meta']['n_ctx'],
-            }
-            for entry in data['data']
-            if 'meta' in entry
-        }
-    except (KeyError, TypeError) as e:
-        raise ModelsFetchError(f'Unexpected models response: {e}') from e
-
-
-def get_all_models(llama_server_url: str, api_key: str | None = None) -> list[str]:
-    """Returns a list of available model IDs.
+    Returns:
+        A tuple with a list of all models and a list of loaded models
 
     Raises:
         ModelsFetchError: if failed to fetch or parse the model list.
     """
     try:
         data = _get_models(llama_server_url, api_key)
-
-        return [entry['id'] for entry in data['data']]
     except (KeyError, TypeError) as e:
         raise ModelsFetchError(f'Unexpected models response: {e}') from e
+
+    all_models = [entry['id'] for entry in data['data']]
+
+    loaded_models = [entry['id'] for entry in data['data'] if 'meta' in entry]
+
+    return all_models, loaded_models
 
 
 def _get_models(llama_server_url: str, api_key: str | None = None) -> dict:
@@ -203,3 +186,59 @@ def _get_models(llama_server_url: str, api_key: str | None = None) -> dict:
         raise ModelsFetchError(str(e)) from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ModelsFetchError('Server returned invalid JSON') from e
+
+
+def get_model_props(
+    model_id: str,
+    llama_server_url: str,
+    api_key: str | None = None,
+) -> Model:
+    """Returns model properties.
+
+    Args:
+        model_id: ID of model to fetch.
+        llama_server_url: OpenAI compatible API endpoint.
+        api_key: server API key.
+
+    Raises:
+        ModelsFetchError: if failed to fetch or parse the model props.
+    """
+    props = _get_props(
+        model_id=model_id,
+        llama_server_url=llama_server_url,
+        api_key=api_key,
+    )
+
+    try:
+        return Model(
+            id=model_id,
+            modalities=props['modalities'],
+            context_window=props['default_generation_settings']['n_ctx'],
+        )
+    except KeyError as e:
+        raise ModelsFetchError(f'missing expected fields: {e}')
+
+
+def _get_props(
+    model_id: str,
+    llama_server_url: str,
+    api_key: str | None = None,
+) -> LlamaCppServerProps:
+    request = build_request(
+        llama_server_url=llama_server_url,
+        api_key=api_key,
+        endpoint='/props',
+        query_params={'model': model_id, 'autoload': 'false'},
+        method='GET',
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=5) as res:
+            return json.loads(res.read())
+
+    except urllib.error.HTTPError as e:
+        raise ModelsFetchError(get_response_error_message(e)) from e
+    except (TimeoutError, urllib.error.URLError) as e:
+        raise ModelsFetchError(str(e)) from e
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise ModelsFetchError(f'failed to parse the response {e}') from e
