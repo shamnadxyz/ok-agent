@@ -297,12 +297,12 @@ def app():
             session=session,
             config=config,
         )
-    except (EOFError, SystemExit, KeyboardInterrupt):
-        display_text('\nExited')
     except termios.error as e:
         logger.exception('Termios error')
         display_text(str(e), style='ERROR')
         raise SystemExit(1)
+    except EOFError:
+        pass
 
 
 if __name__ == '__main__':
