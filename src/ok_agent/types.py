@@ -48,7 +48,6 @@ class AgentResponseMetadata(TypedDict):
     model: str
     created: int
     finished: int
-    usage: NotRequired[lt.CompletionUsage]
     timings: NotRequired[lt.CompletionTimings]
 
 
@@ -67,4 +66,3 @@ class ModelResponse:
     created: int
     finished: int
     timings: lt.CompletionTimings | None = None
-    usage: lt.CompletionUsage | None = None

@@ -62,7 +62,6 @@ def create_chat_completion(
         'model': model,
         'stream': True,
         'messages': messages,
-        'stream_options': {'include_usage': True},
     }
 
     if chat_template_kwargs:

@@ -143,19 +143,11 @@ def model_response_to_agent_message(response: ModelResponse) -> AgentMessage:
     if response.timings:
         agent_message['metadata']['timings'] = response.timings
 
-    if response.usage:
-        agent_message['metadata']['usage'] = response.usage
-
     return agent_message
 
 
 def get_token_stats(response: ModelResponse) -> TokenStatistics | None:
-    if response.usage:
-        return TokenStatistics(
-            output_tokens=response.usage['completion_tokens'],
-            total_tokens=response.usage['total_tokens'],
-        )
-    if response.timings:
+    if response.timings is not None:
         output_tokens = response.timings['predicted_n']
         total_tokens = (
             response.timings['prompt_n'] + response.timings['cache_n'] + output_tokens

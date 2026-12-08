@@ -112,30 +112,6 @@ def is_assistant_message(message: Message) -> TypeGuard[AssistantMessage]:
     return message['role'] == 'assistant'
 
 
-class CompletionTokensDetails(TypedDict, total=False):
-    accepted_prediction_tokens: int
-    audio_tokens: int
-    reasoning_tokens: int
-    rejected_prediction_tokens: int
-    text_tokens: int
-
-
-class PromptTokensDetails(TypedDict, total=False):
-    audio_tokens: int
-    cache_write_tokens: int
-    cached_tokens: int
-    image_tokens: int
-    text_tokens: int
-
-
-class CompletionUsage(TypedDict):
-    completion_tokens: int
-    prompt_tokens: int
-    total_tokens: int
-    completion_tokens_details: NotRequired[CompletionTokensDetails]
-    prompt_tokens_details: NotRequired[PromptTokensDetails]
-
-
 class CompletionTimings(TypedDict):
     cache_n: int
     prompt_n: int
@@ -170,7 +146,6 @@ class ChatCompletionChunk(TypedDict):
     created: int
     model: str
     object: Literal['chat.completion.chunk']
-    usage: NotRequired[CompletionUsage]
     timings: NotRequired[CompletionTimings]
     system_fingerprint: NotRequired[str]
 

@@ -259,7 +259,6 @@ def _handle_completion_chunks(
     finish_reason: lt.FinishReason | None = None
     model: str | None = None
     completion_id: str | None = None
-    usage: lt.CompletionUsage | None = None
     timings: lt.CompletionTimings | None = None
     created_at = 0
     finished_at = 0
@@ -286,21 +285,17 @@ def _handle_completion_chunks(
         if model is None and 'model' in chunk:
             model = chunk['model']
 
-        if isinstance(choices, list) and len(choices) == 0:
-            if 'usage' in chunk:
-                usage = chunk['usage']
-            if 'timings' in chunk:
-                timings = chunk['timings']
-            if 'model' in chunk:
-                model = chunk['model']
-            if 'created' in chunk:
-                finished_at = chunk['created']
+        if chunk_timings := chunk.get('timings'):
+            timings = chunk_timings
+
+        if not choices:
             continue
 
         choice = choices[0]
 
         if stop_reason := choice.get('finish_reason'):
             finish_reason = stop_reason
+            finished_at = chunk['created']
 
         delta = choice['delta']
 
@@ -361,7 +356,6 @@ def _handle_completion_chunks(
         created=created_at,
         finished=finished_at,
         timings=timings,
-        usage=usage,
     )
 
 
