@@ -11,7 +11,12 @@ from ok_agent.llama_cpp.types import Message, Model
 from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
 from ok_agent.types import AgentMessage, SystemMessage, ToolResult, UserMessage
-from ok_agent.utils import display_text, generate_uuid, unix_timestamp
+from ok_agent.utils import (
+    display_text,
+    generate_uuid,
+    number_to_human_readable,
+    unix_timestamp,
+)
 
 logger = getLogger(__name__)
 
@@ -63,14 +68,12 @@ def display_session_info(session: Session):
         display_text()
         return
 
-    kilo = 1024
-
-    usage_k = round(session.total_tokens / kilo, 2)
-    window_k = round(context_window / kilo, 2)
+    usage = number_to_human_readable(session.total_tokens)
+    window = number_to_human_readable(context_window)
 
     usage_percentage = round((session.total_tokens / context_window) * 100)
 
-    display_text(f'({usage_k}k/{window_k}k) [{usage_percentage}%]')
+    display_text(f'({usage}/{window}) [{usage_percentage}%]')
 
 
 def session_history_to_messages(history: list[History]) -> list[Message]:

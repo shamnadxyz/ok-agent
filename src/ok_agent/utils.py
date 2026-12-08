@@ -1,7 +1,7 @@
 import sys
 import time
 from logging import getLogger
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import uuid4
 
 from ok_agent.ansi_sequences import (
@@ -33,6 +33,18 @@ type Style = Literal[
     'PRIMARY',
     'SECONDARY',
 ]
+
+
+class TokenStatistics(NamedTuple):
+    """Model response token statistics.
+
+    Attributes:
+        output_tokens: Number of tokens generated.
+        total_tokens: Total number of tokens in the message history.
+    """
+
+    output_tokens: int
+    total_tokens: int
 
 
 def format_text(
@@ -137,15 +149,22 @@ def model_response_to_agent_message(response: ModelResponse) -> AgentMessage:
     return agent_message
 
 
-def get_total_tokens(response: ModelResponse) -> int | None:
+def get_token_stats(response: ModelResponse) -> TokenStatistics | None:
     if response.usage:
-        return response.usage['total_tokens']
-    elif response.timings:
-        return (
-            response.timings['cache_n']
-            + response.timings['prompt_n']
-            + response.timings['predicted_n']
+        return TokenStatistics(
+            output_tokens=response.usage['completion_tokens'],
+            total_tokens=response.usage['total_tokens'],
         )
+    if response.timings:
+        output_tokens = response.timings['predicted_n']
+        total_tokens = (
+            response.timings['prompt_n'] + response.timings['cache_n'] + output_tokens
+        )
+        return TokenStatistics(
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+        )
+
     return None
 
 
@@ -160,3 +179,15 @@ def unix_timestamp() -> int:
 
 def generate_uuid() -> str:
     return str(uuid4())
+
+
+def number_to_human_readable(number: float, precision: int = 2) -> str:
+    kilo = 1000
+    million = 1000000
+
+    if number >= million:
+        return f'{round(number / million, precision)}M'
+    elif number >= kilo:
+        return f'{round(number / kilo, precision)}K'
+
+    return str(number)

@@ -150,7 +150,7 @@ def repl(
 
         try:
             with disable_input():
-                run_agent(
+                agent_run = run_agent(
                     query=query,
                     llama_server_url=config.llama_server_url,
                     session=session,
@@ -159,6 +159,8 @@ def repl(
                     preserve_reasoning=config.preserve_reasoning,
                     show_tool_result=config.show_tool_result,
                 )
+
+                agent_run.display_summary()
 
         except (LimitError, NoResponseError, CompletionError, URLError) as e:
             logger.error(e)

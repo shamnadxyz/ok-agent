@@ -1,5 +1,8 @@
 import textwrap
+import time
 from collections.abc import Generator
+from dataclasses import dataclass
+from datetime import timedelta
 from logging import getLogger
 from pathlib import Path
 from typing import Any
@@ -28,8 +31,9 @@ from ok_agent.utils import (
     create_tool_response,
     create_user_message,
     display_text,
-    get_total_tokens,
+    get_token_stats,
     model_response_to_agent_message,
+    number_to_human_readable,
 )
 
 logger = getLogger(__name__)
@@ -79,6 +83,29 @@ class TurnLimitError(LimitError):
         super().__init__(
             f'Turn limit reached: {self.turn}/{self.turn_limit}',
         )
+
+
+@dataclass(slots=True)
+class AgentRun:
+    model: str
+    message: str | None = None
+    tool_call_count: int = 0
+    turn_count: int = 0
+    output_tokens: int = 0
+    duration: timedelta = timedelta()
+
+    def display_summary(self):
+        output = number_to_human_readable(self.output_tokens)
+        turn_text = '1 turn' if self.turn_count == 1 else f'{self.turn_count} turns'
+        additional_info = [f'{output} output tokens', turn_text]
+        text = f'Ran for {self.duration}'
+
+        if self.tool_call_count == 1:
+            additional_info.append('1 tool call')
+        elif self.tool_call_count > 1:
+            additional_info.append(f'{self.tool_call_count} tool calls')
+
+        display_text(f'{text} ({", ".join(additional_info)})', style='DIM')
 
 
 def get_system_prompt(skills: list[SkillMetadata] | None = None) -> SystemMessage:
@@ -347,7 +374,7 @@ def run_agent(
     response_format: dict[str, Any] | None = None,
     query: str | None = None,
     max_turns: int = 15,
-) -> str:
+) -> AgentRun:
     """Send query to the agent.
 
     Args:
@@ -359,7 +386,7 @@ def run_agent(
         max_turns: The maximum number of turns.
 
     Returns:
-        The agent's final response.
+        AgentRun with agent's final response and statistics
 
     Raises:
         CompletionError: if HTTPError occured
@@ -372,16 +399,15 @@ def run_agent(
     if session.model is None:
         raise AgentError('Model is None')
 
+    start = time.monotonic()
+    run = AgentRun(model=session.model.id)
+
     function_tools = None
 
     if session.tool_registry is not None:
         function_tools = [
             tool_to_function_tool(tool) for tool in session.tool_registry.tools
         ]
-
-    turn = 0
-
-    message = None
 
     if query:
         session.history.append(create_user_message(query))
@@ -396,7 +422,8 @@ def run_agent(
     if not preserve_reasoning:
         messages = clear_reasoning(messages)
 
-    while turn < max_turns:
+    while run.turn_count < max_turns:
+        run.turn_count += 1
         try:
             completion_chunks = create_chat_completion(
                 llama_server_url=llama_server_url,
@@ -418,12 +445,13 @@ def run_agent(
 
         assistant_response = response.message
 
-        if total_tokens := get_total_tokens(response):
-            session.total_tokens = total_tokens
+        if token_stats := get_token_stats(response):
+            session.total_tokens = token_stats.total_tokens
+            run.output_tokens += token_stats.output_tokens
 
         # Store content response for returning as the final response
         if 'content' in assistant_response:
-            message = assistant_response['content']
+            run.message = assistant_response['content']
 
         if response.finish_reason == 'stop':
             if 'content' not in assistant_response:
@@ -442,6 +470,8 @@ def run_agent(
                 raise CompletionError('Unexpected tool call')
 
             tool_calls = assistant_response['tool_calls']
+            run.tool_call_count += len(tool_calls)
+
             session.history.append(model_response_to_agent_message(response))
             tool_results: list[ToolResult] = []
 
@@ -484,16 +514,15 @@ def run_agent(
             logger.warning(message)
             display_text(message, style='ERROR')
             raise CompletionError(message)
-
-        turn += 1
-
-    if turn >= max_turns:
+    else:
         raise TurnLimitError(
-            turn=turn,
+            turn=run.turn_count,
             turn_limit=max_turns,
         )
 
-    if message is None:
+    if run.message is None:
         raise NoResponseError('Model failed to produce a response')
 
-    return message
+    run.duration = timedelta(seconds=int(time.monotonic() - start))
+
+    return run
