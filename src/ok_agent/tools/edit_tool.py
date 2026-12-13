@@ -33,7 +33,14 @@ def edit_file(path: str, old_string: str, new_string: str) -> str:
     if not file.exists():
         return f"File '{file.name}' does not exist"
 
-    file_content = file.read_text(encoding='utf-8')
+    if not file.is_file():
+        return f"editing '{file.name}' is not supported"
+
+    try:
+        file_content = file.read_text(encoding='utf-8')
+
+    except (UnicodeDecodeError, OSError) as e:
+        return f"Failed to edit the file '{file.name}' : {type(e).__name__}: {e}"
 
     if old_string == new_string:
         return 'old_string and new_string cannot be the same'
