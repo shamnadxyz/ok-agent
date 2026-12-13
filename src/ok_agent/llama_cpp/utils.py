@@ -10,19 +10,20 @@ from ok_agent.llama_cpp.types import Endpoint, Method
 logger = getLogger(__name__)
 
 
-def get_response_error_message(response: urllib.error.HTTPError) -> str:
+def get_response_error_message(error: urllib.error.HTTPError) -> str:
     try:
-        json_data = response.read().decode('utf-8')
+        json_data = error.read().decode('utf-8')
         data = json.loads(json_data)
 
-        return data.get('error', {}).get('message') or response.reason
+        if err_message := data.get('error', {}).get('message'):
+            return err_message
 
     except UnicodeDecodeError as e:
         logger.exception(e.reason)
     except json.JSONDecodeError:
         logger.exception('JSON decode error')
 
-    return response.reason
+    return str(error)
 
 
 def build_request(
