@@ -126,7 +126,10 @@ def repl(
     while True:
         display_text()
         display_session_info(session)
-        query = input(config.prompt).strip()
+        try:
+            query = input(config.prompt).strip()
+        except KeyboardInterrupt:
+            continue
 
         if query.lower() == 'exit':
             raise SystemExit()
