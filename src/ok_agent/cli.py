@@ -162,7 +162,13 @@ def repl(
 
                 agent_run.display_summary()
 
-        except (LimitError, NoResponseError, CompletionError, URLError) as e:
+        except (
+            LimitError,
+            NoResponseError,
+            CompletionError,
+            URLError,
+            ConnectionError,
+        ) as e:
             logger.error(e)
             display_text(str(e), 'ERROR')
         except KeyboardInterrupt:
