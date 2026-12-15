@@ -169,7 +169,7 @@ def skills_to_xml(skills: list[SkillMetadata]) -> str | None:
     lines.append('<skills>')
     for skill in skills_available:
         name = escape(skill['name'])
-        location = skill['location']
+        location = escape(skill['location'])
         description = escape(skill['description'])
 
         lines.append('  <skill>')
