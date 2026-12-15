@@ -76,7 +76,7 @@ class ConfigError(ValidationError):
 
 
 def get_config() -> Config:
-    """Loads validated configuration, prompting to create it if missing.
+    """Loads validated configuration.
 
     Raises:
         ConfigError: If configuration cannot be read, created, or validated.
