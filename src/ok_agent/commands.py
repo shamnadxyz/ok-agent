@@ -33,33 +33,29 @@ class CommandResult(NamedTuple):
     query: str | None = None
 
 
-def handle_model_unload(session: Session, query: str, config: Config):
-    selected_model = query.removeprefix(Command.UNLOAD_MODEL).strip()
-
-    if selected_model == '':
+def handle_model_unload(session: Session, model_id: str, config: Config):
+    if model_id == '':
         display_text('Please pass the model id')
         return
 
     try:
-        unload_model(selected_model, config.llama_server_url, config.api_key)
+        unload_model(model_id, config.llama_server_url, config.api_key)
     except ModelUnloadError as e:
         display_text(f'unloading model failed: {e}', style='ERROR')
         return
 
     if session.loaded_models is not None:
         with suppress(ValueError):
-            session.loaded_models.remove(selected_model)
+            session.loaded_models.remove(model_id)
 
 
-def handle_model_load(session: Session, query: str, config: Config):
-    selected_model = query.removeprefix(Command.LOAD_MODEL).strip()
-
-    if selected_model == '':
+def handle_model_load(session: Session, model_id: str, config: Config):
+    if model_id == '':
         display_text('Please pass the model id')
         return
 
     try:
-        load_model(selected_model, config.llama_server_url, config.api_key)
+        load_model(model_id, config.llama_server_url, config.api_key)
     except ModelLoadError as e:
         display_text(f'loading model failed: {e}', style='ERROR')
         return
@@ -72,16 +68,14 @@ def handle_model_load(session: Session, query: str, config: Config):
     refresh_models(session, config.llama_server_url, config.api_key)
 
 
-def handle_model_selection(session: Session, query: str, config: Config):
-    selected_model = query.removeprefix(Command.SELECT_MODEL).strip()
-
-    if selected_model == '':
+def handle_model_selection(session: Session, model_id: str, config: Config):
+    if model_id == '':
         display_text('Please pass the model id')
         return
 
     try:
         model = get_model_props(
-            model_id=selected_model,
+            model_id=model_id,
             llama_server_url=config.llama_server_url,
             api_key=config.api_key,
         )
@@ -101,16 +95,19 @@ def handle_commands(
     config: Config,
 ) -> CommandResult:
 
-    if query.startswith(Command.SELECT_MODEL):
-        handle_model_selection(session, query, config)
+    command, _, argument = query.partition(' ')
+    argument = argument.strip()
 
-    elif query.startswith(Command.LOAD_MODEL):
-        handle_model_load(session, query, config)
+    if command == Command.SELECT_MODEL:
+        handle_model_selection(session=session, model_id=argument, config=config)
 
-    elif query.startswith(Command.UNLOAD_MODEL):
-        handle_model_unload(session, query, config)
+    elif command == Command.LOAD_MODEL:
+        handle_model_load(session=session, model_id=argument, config=config)
 
-    elif query.startswith(Command.REFRESH_MODELS):
+    elif command == Command.UNLOAD_MODEL:
+        handle_model_unload(session=session, model_id=argument, config=config)
+
+    elif query == Command.REFRESH_MODELS:
         if refresh_models(session, config.llama_server_url, config.api_key):
             display_text('Refreshed the model list', style='OK')
 
