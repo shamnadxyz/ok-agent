@@ -6,6 +6,9 @@ from ok_agent.llama_cpp.types import Content
 from ok_agent.tools.types import ArgumentFormat, FormatSpec, Tool
 from ok_agent.validator import JSONSchema
 
+OVERFLOW = 'start_line is greater than the line count'
+EMTPY = 'File is empty'
+
 parameter_schema: JSONSchema = {
     'type': 'object',
     'properties': {
@@ -85,12 +88,19 @@ def read_file(
             if start_line > 1:
                 lines_to_skip = start_line - 1
                 for _ in range(lines_to_skip):
-                    f.readline()
+                    line = f.readline()
+                    if not line:
+                        return OVERFLOW
 
-            for count, line in enumerate(f, start=1):
-                contents.append(line)
-                if count == lines:
+            line = f.readline()
+            if not line:
+                return EMTPY if start_line == 1 else OVERFLOW
+            contents.append(line)
+
+            for line in f:
+                if len(contents) == lines:
                     break
+                contents.append(line)
 
             next_content = f.read(1)
 
