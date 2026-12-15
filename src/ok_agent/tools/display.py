@@ -32,6 +32,9 @@ def format_tool_call(
         tool_registry: Registry of available tools.
         include_tool_call_id: Whether to set tool call id as the suffix.
     """
+    if 'id' not in tool_call:
+        return None
+
     function = tool_call['function']
 
     try:
