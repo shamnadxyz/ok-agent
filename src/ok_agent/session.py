@@ -87,21 +87,14 @@ def save_session(connection: sqlite3.Connection, session: Session):
     with connection as conn:
         conn.execute(
             """
-            INSERT INTO
-                sessions(
-                    id,
-                    project,
-                    title,
-                    model,
-                    total_tokens,
-                    created_at
-                )
-            VALUES
-                (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET 
+            INSERT INTO sessions (
+                id, project, title, model, total_tokens, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
                 title = excluded.title,
                 model = excluded.model,
-                total_tokens = excluded.total_tokens;
+                total_tokens = excluded.total_tokens
             """,
             (
                 session.id,
@@ -118,124 +111,75 @@ def find_sessions(
     conn: sqlite3.Connection,
     find_in: Literal['all', 'cwd'] = 'cwd',
 ) -> list[SessionEntry]:
+    project = None if find_in == 'all' else str(Path.cwd().resolve())
     with conn:
-        if find_in == 'all':
-            cursor = conn.execute("""
-                SELECT
-                    id, title
-                FROM
-                    sessions
-                WHERE
-                    title IS NOT NULL
-                ORDER BY
-                    created_at;
-                """)
-            sessions = cursor.fetchall()
-        elif find_in == 'cwd':
-            cwd = str(Path.cwd().resolve())
-            cursor = conn.execute(
-                """
-                SELECT
-                    id, title
-                FROM
-                    sessions
-                WHERE
-                    project = ? AND title IS NOT NULL
-                ORDER BY
-                    created_at;
-                """,
-                (cwd,),
-            )
-            sessions = cursor.fetchall()
+        rows = conn.execute(
+            """
+            SELECT id, title
+            FROM sessions
+            WHERE title IS NOT NULL
+                AND (:project IS NULL OR project = :project)
+            ORDER BY created_at
+            """,
+            {'project': project},
+        )
+        return [SessionEntry(*row) for row in rows]
 
-        return [SessionEntry(id=entry[0], title=entry[1]) for entry in sessions]
+
+_SESSION_SELECT = """
+    SELECT
+        id,
+        project,
+        title,
+        model,
+        total_tokens,
+        created_at
+    FROM sessions
+"""
+
+
+def _load_session(cursor: sqlite3.Cursor, missing_message: str) -> Session:
+    cursor.row_factory = sqlite3.Row
+    row = cursor.fetchone()
+    if row is None:
+        raise SessionError(missing_message)
+
+    history = _get_session_history(cursor.connection, row['id'])
+    return Session(
+        id=row['id'],
+        project=row['project'],
+        title=row['title'],
+        model=Model(id=row['model']) if row['model'] else None,
+        connection=cursor.connection,
+        total_tokens=row['total_tokens'],
+        created_at=row['created_at'],
+        history=history,
+        saved_messages=len(history),
+    )
 
 
 def find_session(connection: sqlite3.Connection, id: str) -> Session:
-    """Find session metadata by id."""
-    with connection as conn:
-        messages = _get_session_history(conn, id)
-
-        cursor = conn.execute(
-            """
-                SELECT
-                    id,
-                    project,
-                    title,
-                    model,
-                    total_tokens,
-                    created_at
-                FROM
-                    sessions
-                WHERE
-                    id = ?;
-                """,
-            (id,),
-        )
-        session_cur = cursor.fetchone()
-        if not session_cur:
-            raise SessionError(f"No session found with the id: '{id}'")
-
-        model_id = session_cur[3]
-        model = Model(id=model_id) if model_id else None
-
-        return Session(
-            id=session_cur[0],
-            project=session_cur[1],
-            title=session_cur[2],
-            model=model,
-            connection=connection,
-            total_tokens=session_cur[4],
-            created_at=session_cur[5],
-            history=messages,
-            saved_messages=len(messages),
-        )
+    """Load a session by ID."""
+    with connection:
+        cursor = connection.execute(_SESSION_SELECT + ' WHERE id = ?', (id,))
+        return _load_session(cursor, f"No session found with the id: '{id}'")
 
 
 def get_previous_session(connection: sqlite3.Connection) -> Session:
-    """Returns the previous session."""
+    """Load the latest titled session in the current directory."""
     cwd = str(Path.cwd().resolve())
-
-    with connection as conn:
-        session_cur = conn.execute(
-            """
-                SELECT
-                    id,
-                    project,
-                    title,
-                    model,
-                    total_tokens,
-                    created_at
-                FROM
-                    sessions
-                WHERE
-                    project = ? and title is NOT NULL
-                ORDER BY
-                    created_at DESC
-                LIMIT 1;
-                """,
+    with connection:
+        cursor = connection.execute(
+            _SESSION_SELECT
+            + """
+            WHERE project = ?
+                AND title IS NOT NULL
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
             (cwd,),
-        ).fetchone()
-        if not session_cur:
-            raise SessionError(f'No session found for this project: {cwd}')
-
-        id = session_cur[0]
-        messages = _get_session_history(conn, id)
-
-        model_id = session_cur[3]
-        model = Model(id=model_id) if model_id else None
-
-        return Session(
-            id=session_cur[0],
-            project=session_cur[1],
-            title=session_cur[2],
-            model=model,
-            connection=connection,
-            total_tokens=session_cur[4],
-            created_at=session_cur[5],
-            history=messages,
-            saved_messages=len(messages),
         )
+        return _load_session(cursor, f'No session found for this project: {cwd}')
 
 
 def refresh_models(session: Session, llama_server_url: str, api_key: str) -> bool:
@@ -275,23 +219,15 @@ def save_history(session: Session):
     try:
         with session.connection as conn:
             save_session(conn, session)
-            for idx, entry in enumerate(session.history):
-                if idx < session.saved_messages:
-                    continue
-
+            for idx in range(session.saved_messages, len(session.history)):
+                entry = session.history[idx]
                 conn.execute(
                     """
-                    INSERT INTO
-                        history (
-                            session_id,
-                            type,
-                            idx,
-                            message,
-                            metadata
-                        )
-                    VALUES
-                        (?, ?, ?, jsonb(?), jsonb(?))
-                    ON CONFLICT (session_id, idx) DO NOTHING;
+                    INSERT INTO history (
+                        session_id, type, idx, message, metadata
+                    )
+                    VALUES (?, ?, ?, jsonb(?), jsonb(?))
+                    ON CONFLICT (session_id, idx) DO NOTHING
                     """,
                     (
                         session.id,
@@ -310,33 +246,22 @@ def save_history(session: Session):
 
 
 def _get_session_history(conn: sqlite3.Connection, session_id: str) -> list[History]:
-    cursor = conn.execute(
+    row = conn.execute(
         """
-        SELECT
-            json_group_array(
-                json_object(
-                    'type', type,
-                    'message', json(message),
-                    'metadata', json(metadata)
-                )
+        SELECT json_group_array(
+            json_object(
+                'type', type,
+                'message', json(message),
+                'metadata', json(metadata)
             )
+        )
         FROM (
-            SELECT
-                type, message, metadata
-            FROM
-                history
-            WHERE
-                session_id = ?
-            ORDER BY
-                idx
-        );
+            SELECT type, message, metadata
+            FROM history
+            WHERE session_id = ?
+            ORDER BY idx
+        )
         """,
         (session_id,),
     ).fetchone()
-
-    if not cursor:
-        return []
-
-    history: list[History] = json.loads(cursor[0])
-
-    return history
+    return json.loads(row[0])
