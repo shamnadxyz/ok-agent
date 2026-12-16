@@ -2,7 +2,6 @@ from typing import Any
 
 from ok_agent.validator.types import ArraySchema, JSONSchema, ObjectSchema, SchemaType
 
-# Use exact types because Python treats bool as a subclass of int.
 _JSON_TYPES: dict[SchemaType, tuple[type, ...]] = {
     'array': (list,),
     'boolean': (bool,),
