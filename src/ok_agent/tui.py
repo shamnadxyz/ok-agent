@@ -135,11 +135,11 @@ def init_readline(session: Session, config: Config):
     readline.parse_and_bind(r'set completion-ignore-case on')
     readline.parse_and_bind(r'set enable-bracketed-paste on')
 
-    readline.parse_and_bind(r"'\e[A': history-search-backward")
-    readline.parse_and_bind(r"'\e[B': history-search-forward")
+    readline.parse_and_bind(r'"\e[A": history-search-backward')
+    readline.parse_and_bind(r'"\e[B": history-search-forward')
 
-    readline.parse_and_bind(r"'\C-p': history-search-backward")
-    readline.parse_and_bind(r"'\C-n': history-search-forward")
+    readline.parse_and_bind(r'"\C-p": history-search-backward')
+    readline.parse_and_bind(r'"\C-n": history-search-forward')
 
     try:
         readline.read_history_file(histfile)
