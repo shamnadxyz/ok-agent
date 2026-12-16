@@ -4,12 +4,12 @@ from pathlib import Path
 from ok_agent.constants import MAX_OUTPUT_LINES
 from ok_agent.llama_cpp.types import Content
 from ok_agent.tools.types import ArgumentFormat, FormatSpec, Tool
-from ok_agent.validator import JSONSchema
+from ok_agent.validator import ObjectSchema
 
 OVERFLOW = 'start_line is greater than the line count'
 EMPTY = 'File is empty'
 
-parameter_schema: JSONSchema = {
+parameter_schema: ObjectSchema = {
     'type': 'object',
     'properties': {
         'path': {

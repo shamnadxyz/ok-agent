@@ -3,332 +3,123 @@ import unittest
 from ok_agent.validator import (
     ArraySchema,
     JSONSchema,
+    ObjectSchema,
     validate_array,
     validate_object,
 )
 from ok_agent.validator.validator import ValidationError
 
 
-class ValidatorObjectPropertiesTestCase(unittest.TestCase):
-    def setUp(self):
-        self.schema: JSONSchema = {
+class ObjectValidationTestCase(unittest.TestCase):
+    def test_rejects_non_objects_even_without_properties(self):
+        for value in (None, 42, True, 'text', []):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                validate_object(value, {'type': 'object'})
+
+    def test_property_types(self):
+        cases: list[tuple[JSONSchema, object, object]] = [
+            ({'type': 'boolean'}, False, 0),
+            ({'type': 'integer'}, 0, True),
+            ({'type': 'integer'}, 1, 1.5),
+            ({'type': 'number'}, 1.5, False),
+            ({'type': 'string'}, '', None),
+            ({'type': 'array'}, [], {}),
+            ({'type': 'object'}, {}, []),
+        ]
+
+        for field, valid, invalid in cases:
+            with self.subTest(kind=field['type'], invalid=invalid):
+                schema: ObjectSchema = {
+                    'type': 'object',
+                    'properties': {'value': field},
+                }
+                validate_object({'value': valid}, schema)
+                with self.assertRaises(ValidationError):
+                    validate_object({'value': invalid}, schema)
+
+    def test_reports_missing_and_extra_keys_together(self):
+        schema: ObjectSchema = {
+            'type': 'object',
+            'properties': {'path': {'type': 'string'}},
+            'required': ['path'],
+            'additionalProperties': False,
+        }
+        validate_object({'path': 'file.txt'}, schema)
+        with self.assertRaises(ValidationError) as error:
+            validate_object({'typo': 'file.txt'}, schema)
+
+        self.assertIn('missing required keys: path', str(error.exception))
+        self.assertIn('Extra properties found: typo', str(error.exception))
+
+    def test_optional_fields_and_inclusive_bounds(self):
+        schema: ObjectSchema = {
             'type': 'object',
             'properties': {
-                'array': {'type': 'array'},
-                'boolean': {'type': 'boolean'},
-                'integer': {'type': 'integer'},
-                'number': {'type': 'number'},
-                'object': {'type': 'object'},
-                'string': {'type': 'string'},
-                'string_enum': {'type': 'string', 'enum': ['one', 'two']},
-                'integer_enum': {'type': 'integer', 'enum': [1, 2]},
-                'number_enum': {'type': 'number', 'enum': [1.2, 2.2, 2]},
+                'count': {'type': 'integer', 'minimum': 0, 'maximum': 2},
+                'name': {'type': 'string', 'minLength': 1, 'maxLength': 2},
+                'empty': {'type': 'string', 'maxLength': 0},
             },
         }
+        validate_object({}, schema)
+        validate_object({'count': 0, 'name': 'a', 'empty': ''}, schema)
+        validate_object({'count': 2, 'name': 'ab'}, schema)
 
-    def test_empty(self):
-        self.assertEqual(validate_object({}, self.schema), None)
-
-    def test_bool_pass(self):
-        bools = [True, False]
-
-        for value in bools:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'boolean': value}, self.schema))
-
-    def test_bool_fail(self):
-        not_bools = [
-            '100',
-            (1, 2),
-            [1, 2],
-            {'one': 1},
-            1.1,
-            None,
+        cases = [
+            ('count', -1),
+            ('count', 3),
+            ('name', ''),
+            ('name', 'abc'),
+            ('empty', 'x'),
         ]
 
-        for value in not_bools:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'boolean': value},
-                    self.schema,
-                )
+        for field, value in cases:
+            with (
+                self.subTest(field=field, value=value),
+                self.assertRaises(ValidationError),
+            ):
+                validate_object({field: value}, schema)
 
-    def test_string_pass(self):
-        strings = [
-            'Hello',
-            '',
-        ]
-
-        for value in strings:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'string': value}, self.schema))
-
-    def test_string_fail(self):
-        not_strings = [
-            100,
-            [1, 2],
-            (1, 2),
-            {'one': 1},
-            True,
-            1.1,
-            None,
-        ]
-
-        for value in not_strings:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'string': value},
-                    self.schema,
-                )
-
-    def test_string_enum_pass(self):
-        in_enum = [
-            'one',
-            'two',
-        ]
-
-        for value in in_enum:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'string_enum': value}, self.schema))
-
-    def test_string_enum_fail(self):
-        not_in_enum = [
-            '',
-            'One',
-            'Two',
-            'three',
-            'tw',
-        ]
-
-        for value in not_in_enum:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'string_enum': value},
-                    self.schema,
-                )
-
-    def test_object_pass(self):
-        objects = [
-            {'one': 'two'},
-            {},
-        ]
-
-        for value in objects:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'object': value}, self.schema))
-
-    def test_object_fail(self):
-        not_objects = [
-            '100',
-            (1, 2),
-            1.1,
-            123,
-            True,
-            [1, 2],
-            None,
-        ]
-
-        for value in not_objects:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'object': value},
-                    self.schema,
-                )
-
-    def test_integer_pass(self):
-        integers = [1, 2, -1, 0]
-
-        for value in integers:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'integer': value}, self.schema))
-
-    def test_integer_fail(self):
-        not_integers = [
-            '100',
-            [1, 2],
-            (1, 2),
-            {'one': 1},
-            True,
-            1.1,
-            None,
-        ]
-
-        for value in not_integers:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'integer': value},
-                    self.schema,
-                )
-
-    def test_integer_enum_pass(self):
-        in_enum = [1, 2]
-
-        for value in in_enum:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'integer_enum': value}, self.schema))
-
-    def test_integer_enum_fail(self):
-        not_in_enum = [3, 4, 1.0, 2.0, 2.1, 1.1]
-
-        for value in not_in_enum:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'integer_enum': value},
-                    self.schema,
-                )
-
-    def test_array_pass(self):
-        arrays = [[1], []]
-
-        for value in arrays:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'array': value}, self.schema))
-
-    def test_array_fail(self):
-        not_arrays = [
-            '100',
-            (1, 2),
-            {'one': 1},
-            True,
-            1.1,
-            1,
-            None,
-        ]
-
-        for value in not_arrays:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'array': value},
-                    self.schema,
-                )
-
-    def test_number_pass(self):
-        numbers = [1, 2, -1, 0, 1.1]
-
-        for value in numbers:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'number': value}, self.schema))
-
-    def test_number_fail(self):
-        not_numbers = [
-            '100',
-            [1, 2],
-            (1, 2),
-            {'one': 1},
-            True,
-            None,
-        ]
-
-        for value in not_numbers:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'number': value},
-                    self.schema,
-                )
-
-    def test_number_enum_pass(self):
-        in_enum = [1.2, 2.2, 2]
-
-        for value in in_enum:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object({'number_enum': value}, self.schema))
-
-    def test_number_enum_fail(self):
-        not_in_enum = [1, 2.0, 2.3]
-
-        for value in not_in_enum:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    {'number_enum': value},
-                    self.schema,
-                )
-
-
-class ValidatorObjectRequiredTestCase(unittest.TestCase):
-    def setUp(self):
-        self.schema: JSONSchema = {
+    def test_enum_requires_matching_value_and_type(self):
+        schema: ObjectSchema = {
             'type': 'object',
             'properties': {
-                'path': {'type': 'string'},
-                'content': {'type': 'string'},
+                'level': {'type': 'string', 'enum': ['INFO']},
+                'rate': {'type': 'number', 'enum': [1, 2.5]},
             },
-            'required': ['content', 'path'],
         }
+        validate_object({'level': 'INFO', 'rate': 1}, schema)
 
-    def test_object_pass(self):
-        tests = [
-            {'path': 'README.md', 'content': '# Readme'},
-            {'path': 'README.md', 'content': ''},
-        ]
-
-        for value in tests:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_object(value, self.schema))
-
-    def test_object_fail(self):
-        tests = [
-            {'path': 'README.md', 'content': None},
-            {'path': 'README.md'},
-            {'content': 'README.md'},
-            {'content': None},
-            {'content': None},
-            {'path': None, 'content': None},
-            {},
-        ]
-
-        for value in tests:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_object,
-                    value,
-                    self.schema,
-                )
+        for data in ({'level': 'info'}, {'rate': 1.0}, {'rate': 3}):
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                validate_object(data, schema)
 
 
-class ValidatorArrayTestCase(unittest.TestCase):
-    def setUp(self):
-        self.schema: ArraySchema = {
+class ArrayValidationTestCase(unittest.TestCase):
+    def test_requires_array_and_minimum_size_without_item_schema(self):
+        schema: ArraySchema = {'type': 'array', 'minItems': 1}
+        validate_array([1], schema)
+
+        for value in ('text', []):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                validate_array(value, schema)
+
+    def test_validates_nested_items(self):
+        schema: ArraySchema = {
             'type': 'array',
-            'items': {'type': 'integer'},
+            'items': {
+                'type': 'object',
+                'required': ['id'],
+                'properties': {'id': {'type': 'integer', 'minimum': 1}},
+            },
         }
+        validate_array([{'id': 1}], schema)
 
-    def test_array_pass(self):
-        tests = [[1, 2, 3], [4, -5], []]
-
-        for value in tests:
-            with self.subTest(value=value):
-                self.assertIsNone(validate_array(value, self.schema))
-
-    def test_array_fail(self):
-        tests = [[1.1, 2, 3], ['hello', -5], [(1, 2)]]
-
-        for value in tests:
-            with self.subTest(value=value):
-                self.assertRaises(
-                    ValidationError,
-                    validate_array,
-                    value,
-                    self.schema,
-                )
+        for item in (None, {}, {'id': 0}):
+            with (
+                self.subTest(item=item),
+                self.assertRaisesRegex(ValidationError, 'item 1'),
+            ):
+                validate_array([{'id': 1}, item], schema)
 
 
 if __name__ == '__main__':

@@ -2,10 +2,10 @@ from logging import getLogger
 from pathlib import Path
 
 from ok_agent.tools.types import ArgumentFormat, FormatSpec, Tool
-from ok_agent.validator import JSONSchema
+from ok_agent.validator import ObjectSchema
 
 logger = getLogger(__name__)
-parameter_schema: JSONSchema = {
+parameter_schema: ObjectSchema = {
     'type': 'object',
     'properties': {
         'path': {

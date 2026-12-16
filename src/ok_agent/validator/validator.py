@@ -1,158 +1,96 @@
 from typing import Any
 
-from ok_agent.validator.types import JSONSchema, SchemaType
+from ok_agent.validator.types import ArraySchema, JSONSchema, ObjectSchema, SchemaType
 
-
-def _is_type(data, schema_type: SchemaType) -> bool:
-    type_checkers = {
-        'array': list,
-        'boolean': bool,
-        'integer': int,
-        'number': [int, float],
-        'object': dict,
-        'string': str,
-    }
-
-    mapped_type = type_checkers.get(schema_type)
-
-    if mapped_type is None:
-        return False
-
-    if isinstance(mapped_type, list):
-        return type(data) in mapped_type
-
-    return type(data) == mapped_type
-
-
-def _check_arguments(arguments: list[str], data) -> str | None:
-    missing_arguments = [argument for argument in arguments if argument not in data]
-
-    if missing_arguments:
-        raise ValidationError(f'missing required keys: {", ".join(missing_arguments)}')
+# Use exact types because Python treats bool as a subclass of int.
+_JSON_TYPES: dict[SchemaType, tuple[type, ...]] = {
+    'array': (list,),
+    'boolean': (bool,),
+    'integer': (int,),
+    'number': (int, float),
+    'object': (dict,),
+    'string': (str,),
+}
 
 
 class ValidationError(Exception):
     """Raised when validation fails."""
 
 
-def validate_array(data: list, schema: JSONSchema) -> None:
-    """Validate array schema.
+def validate_object(data: object, schema: ObjectSchema) -> None:
+    """Validate a JSON object and report all invalid fields together."""
+    if not isinstance(data, dict):
+        raise ValidationError('Expected a JSON object')
 
-    Only support single type across one dimensional array.
+    properties = schema.get('properties', {})
+    errors = []
 
-    Args:
-        data: list
-        schema: JSON schema of the array
+    if schema.get('additionalProperties') is False:
+        extra = [key for key in data if key not in properties]
+        if extra:
+            errors.append(f'Extra properties found: {", ".join(extra)}')
 
-    Raises:
-        ValidationError: if wrong type present in the list
-    """
-    items = schema.get('items')
+    missing = [key for key in schema.get('required', []) if key not in data]
+    if missing:
+        errors.append(f'missing required keys: {", ".join(missing)}')
 
-    if items is None:
+    for name, field in properties.items():
+        if name not in data:
+            continue
+        try:
+            _validate_value(data[name], field)
+        except ValidationError as e:
+            errors.append(f'{name}: {e}')
+
+    if errors:
+        raise ValidationError('\n'.join(errors))
+
+
+def validate_array(data: object, schema: ArraySchema) -> None:
+    """Validate a JSON array and its items."""
+    if not isinstance(data, list):
+        raise ValidationError('Expected a JSON array')
+
+    if len(data) < schema.get('minItems', 0):
+        raise ValidationError(f'Expected at least {schema["minItems"]} items')
+
+    if 'items' not in schema:
         return
 
-    min_items = schema.get('minItems')
-
-    if min_items and len(data) < min_items:
-        raise ValidationError(f'Array should have atleast "{min_items}" items.')
-
-    item_type = items.get('type')
-
-    if not all(_is_type(item, item_type) for item in data):
-        raise ValidationError(f"Each item in the array should be '{item_type}'")
+    for index, item in enumerate(data):
+        try:
+            _validate_value(item, schema['items'])
+        except ValidationError as e:
+            raise ValidationError(f'item {index}: {e}') from e
 
 
-def _validate_enum(enum: list[Any], value) -> bool:
-    return any(type(entry) == type(value) and entry == value for entry in enum)
+def _matches_enum(value: object, choices: list[Any]) -> bool:
+    return any(type(choice) is type(value) and choice == value for choice in choices)
 
 
-def validate_object(data: dict, schema: JSONSchema) -> None:
-    """Validate object schema.
+def _validate_value(value: Any, schema: JSONSchema) -> None:
+    if type(value) not in _JSON_TYPES[schema['type']]:
+        raise ValidationError(f'expected {schema["type"]}')
 
-    Args:
-        data: dict
-
-    Raises:
-        ValidationError: if schema validation fails against the data
-    """
-    properties = schema.get('properties')
-
-    if properties is None:
+    if schema['type'] == 'object':
+        validate_object(value, schema)
+        return
+    if schema['type'] == 'array':
+        validate_array(value, schema)
+        return
+    if schema['type'] == 'boolean':
         return
 
-    required_arguments = schema.get('required', [])
+    if 'enum' in schema and not _matches_enum(value, schema['enum']):
+        raise ValidationError(f'value must be one of: {schema["enum"]}')
 
-    validation_fails = []
-
-    additional_properties = schema.get('additionalProperties')
-    if additional_properties == False and (
-        extra_properties := [key for key in data if key not in properties]
-    ):
-        validation_fails.append(f'Extra properties found: {",".join(extra_properties)}')
-
-    try:
-        _check_arguments(required_arguments, data)
-    except ValidationError as e:
-        validation_fails.append(str(e))
-
-    for property, property_schema in properties.items():
-        if property not in data:
-            continue
-
-        value = data[property]
-
-        property_type = property_schema.get('type')
-
-        if not _is_type(value, property_type):
-            validation_fails.append(f'{property} should be {property_type}')
-            continue
-
-        enum = property_schema.get('enum')
-
-        if property_type == 'array':
-            try:
-                validate_array(value, property_schema)
-            except ValidationError as e:
-                validation_fails.append(f'{property}: {e}')
-
-        if property_type == 'string':
-            min_length = property_schema.get('minLength')
-            max_length = property_schema.get('maxLength')
-
-            if enum and not _validate_enum(enum, value):
-                validation_fails.append(f'{property}: value must be one of: {enum}')
-
-            if min_length and len(value) < min_length:
-                validation_fails.append(
-                    f'{property}: length must be at least: {min_length}'
-                )
-
-            if max_length and len(value) > max_length:
-                validation_fails.append(
-                    f'{property}: length must not exceed: {max_length}'
-                )
-
-        if property_type in ['number', 'integer']:
-            minimum = property_schema.get('minimum')
-            maximum = property_schema.get('maximum')
-
-            if minimum is not None and value < minimum:
-                validation_fails.append(f'{property}: is lower than minimum: {minimum}')
-
-            if maximum is not None and value > maximum:
-                validation_fails.append(
-                    f'{property}: is greater than maximum: {maximum}'
-                )
-
-            if enum and not _validate_enum(enum, value):
-                validation_fails.append(f'{property}: value must be one of: {enum}')
-
-        elif property_type == 'object':
-            try:
-                validate_object(value, property_schema)
-            except ValidationError as e:
-                validation_fails.append(f'{property}: {e}')
-
-    if validation_fails:
-        raise ValidationError('\n'.join(validation_fails))
+    if schema['type'] == 'string':
+        if 'minLength' in schema and len(value) < schema['minLength']:
+            raise ValidationError(f'length must be at least: {schema["minLength"]}')
+        if 'maxLength' in schema and len(value) > schema['maxLength']:
+            raise ValidationError(f'length must not exceed: {schema["maxLength"]}')
+    elif schema['type'] in ('integer', 'number'):
+        if 'minimum' in schema and value < schema['minimum']:
+            raise ValidationError(f'is lower than minimum: {schema["minimum"]}')
+        if 'maximum' in schema and value > schema['maximum']:
+            raise ValidationError(f'is greater than maximum: {schema["maximum"]}')

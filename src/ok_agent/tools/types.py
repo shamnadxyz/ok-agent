@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ok_agent.utils import Style
-from ok_agent.validator import JSONSchema
+from ok_agent.validator import ObjectSchema
 
 
 @dataclass(slots=True)
@@ -78,7 +78,7 @@ class Tool:
     """
 
     name: str
-    parameters: JSONSchema
+    parameters: ObjectSchema
     function: Callable
     format_spec: FormatSpec
     description: str | None = None
