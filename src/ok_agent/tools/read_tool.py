@@ -1,4 +1,6 @@
 import base64
+import sys
+from itertools import islice
 from pathlib import Path
 
 from ok_agent.constants import MAX_OUTPUT_LINES
@@ -81,37 +83,21 @@ def read_file(
             }
         ]
 
+    if start_line > sys.maxsize:
+        return f'start_line must not exceed {sys.maxsize}'
+    if lines > sys.maxsize:
+        return f'lines must not exceed {sys.maxsize}'
+
     try:
         with open(file) as f:
-            contents = []
-
-            if start_line > 1:
-                lines_to_skip = start_line - 1
-                for _ in range(lines_to_skip):
-                    line = f.readline()
-                    if not line:
-                        return OVERFLOW
-
-            line = f.readline()
-            if not line:
+            remaining = islice(f, start_line - 1, None)
+            contents = list(islice(remaining, lines))
+            if not contents:
                 return EMPTY if start_line == 1 else OVERFLOW
-            contents.append(line)
-
-            while len(contents) < lines:
-                line = f.readline()
-                if not line:
-                    break
-                contents.append(line)
-
-            next_content = f.read(1)
 
             content = ''.join(contents)
-
-            line_count = len(contents)
-
-            end_line = line_count + max(0, start_line - 1)
-
-            if next_content:
+            if f.read(1):
+                end_line = start_line + len(contents) - 1
                 return (
                     f'Showing lines: {start_line}-{end_line}'
                     f'\nContinue with start_line: {end_line + 1}'
