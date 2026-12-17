@@ -79,8 +79,8 @@ def get_config() -> Config:
     """Loads validated configuration.
 
     Raises:
-        ConfigError: If configuration cannot be read, created, or validated.
-        FileNotFoundError
+        ConfigError: If the configuration file is missing, unreadable, or invalid.
+
     """
     config_file = get_config_path()
 

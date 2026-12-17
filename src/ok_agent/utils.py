@@ -41,6 +41,7 @@ class TokenStatistics(NamedTuple):
     Attributes:
         output_tokens: Number of tokens generated.
         total_tokens: Total number of tokens in the message history.
+
     """
 
     output_tokens: int

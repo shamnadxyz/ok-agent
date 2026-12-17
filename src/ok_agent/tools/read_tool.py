@@ -34,7 +34,7 @@ parameter_schema: ObjectSchema = {
 
 
 def _is_supported_image(file: Path) -> str | None:
-    """Returns the mime type if file is supported image."""
+    """Returns the MIME type if file is supported image."""
     if not file.is_file() or not file.exists():
         return None
 
@@ -64,6 +64,7 @@ def read_file(
         path: Path to the file.
         start_line: Line to start reading.
         lines: Number of lines to read.
+
     """
     file = Path(path)
 

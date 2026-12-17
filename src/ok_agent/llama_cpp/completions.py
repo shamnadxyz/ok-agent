@@ -51,12 +51,14 @@ def create_chat_completion(
         response_format: JSON schema for model output.
         chat_template_kwargs: Arguments to the chat template.
 
-    Returns:
-        Response with AssistantMessage and finish_reason
+    Yields:
+        A ChatCompletionChunk.
 
     Raises:
-        CompletionError: If the request fails, the stream reports an error, or times out.
-        URLError
+        CompletionError: If the server returns an HTTP error, the stream reports
+            an error, or the request raises TimeoutError.
+        URLError: If the connection to the server fails.
+
     """
     payload = {
         'model': model,

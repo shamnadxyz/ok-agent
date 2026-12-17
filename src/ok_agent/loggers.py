@@ -18,6 +18,7 @@ def setup_logging(
         backup_count: Number of log files to keep.
         directory: Directory path to store logs.
         log_level: Log level.
+
     """
     logs_dir = Path(directory).expanduser()
     logs_dir.mkdir(parents=True, exist_ok=True)

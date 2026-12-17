@@ -17,11 +17,11 @@ class ModelError(Exception):
 
 
 class ModelLoadError(ModelError):
-    """Raised when failing to load a model"""
+    """Raised when failing to load a model."""
 
 
 class ModelUnloadError(ModelError):
-    """Raised when failing to unload a model"""
+    """Raised when failing to unload a model."""
 
 
 class ModelProgressError(ModelError):
@@ -152,6 +152,7 @@ def get_models(
 
     Raises:
         ModelsFetchError: if failed to fetch or parse the model list.
+
     """
     try:
         data = _get_models(llama_server_url, api_key)
@@ -202,6 +203,7 @@ def get_model_props(
 
     Raises:
         ModelsFetchError: if failed to fetch or parse the model props.
+
     """
     props = _get_props(
         model_id=model_id,

@@ -13,7 +13,12 @@ class Event:
 
 
 def parse_event_stream(stream: Iterable[bytes]) -> Generator[Event]:
-    """Parse server-sent event stream."""
+    """Parse server-sent event stream.
+
+    Yields:
+        The Event.
+
+    """
     event_type_buffer: str = ''
     data_buffer: str = ''
     previous_id: str = ''

@@ -43,22 +43,16 @@ class AgentError(Exception):
     """Common base class for all agent exceptions."""
 
 
+class ModelNoneError(Exception):
+    """Raised when model is None."""
+
+
 class NoResponseError(AgentError):
     """Raised when the agent fails to produce a content response."""
 
 
 class LimitError(AgentError):
-    """Limit exceeded exceptions.
-
-    Attributes:
-        message: The agent response from the last turn.
-    """
-
-    def __init__(
-        self,
-        message: str,
-    ):
-        super().__init__(message)
+    """Base class for agent limit errors."""
 
 
 class TokenLimitError(LimitError):
@@ -69,7 +63,9 @@ class TurnLimitError(LimitError):
     """Raised when the maximum number of turns are exceeded.
 
     Attributes:
-        agent_response: The agent response from the last turn.
+        turn: Number of turns completed.
+        turn_limit: Maximum number of turns allowed.
+
     """
 
     def __init__(
@@ -151,6 +147,7 @@ def clear_reasoning(messages: list[lt.Message]) -> list[lt.Message]:
 
     Args:
         messages: Message history.
+
     """
     return [
         _remove_reasoning(message) if lt.is_assistant_message(message) else message
@@ -369,27 +366,31 @@ def run_agent(
     query: str | None = None,
     max_turns: int = 15,
 ) -> AgentRun:
-    """Send query to the agent.
+    """Run the agent and save messages to the session history.
 
     Args:
         llama_server_url: OpenAI compatible API endpoint.
         api_key: API key.
-        query: Query to send.
-        preserve_reasoning: whether to send back the reasoning content.
+        session: Session providing the model, history, and tool registry.
+        preserve_reasoning: Whether to include prior reasoning in model requests.
+        show_tool_result: Whether to display tool call IDs and results.
         response_format: JSON schema for model output.
+        query: User message to send.
         max_turns: The maximum number of turns.
 
     Returns:
         AgentRun with agent's final response and statistics
 
     Raises:
-        CompletionError: if HTTPError occured
+        ModelNoneError: Raised if the session model is not set.
+        CompletionError: If the server reports an error, the request times out,
+            or the response is malformed or contains unexpected tool calls.
         NoResponseError: if agent did not produce a response.
         TurnLimitError: if the maximum number of turns are exceeded.
         TokenLimitError: if the maximum token limit is reached.
-        URLError
-    """
+        URLError: If the connection to the server fails.
 
+    """
     if session.model is None:
         raise AgentError('Model is None')
 

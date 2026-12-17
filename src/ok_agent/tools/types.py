@@ -12,7 +12,9 @@ class ArgumentState:
     Attributes:
         is_complete: If completed printing argument.
         offset: Length of previously displayed argument slice.
+        initialized: Whether the argument prefix has been displayed.
         ends_with_newline: Whether the displayed argument ends with a newline.
+
     """
 
     is_complete: bool = False
@@ -26,8 +28,10 @@ class ToolDisplayState:
     """Tool display state.
 
     Attributes:
-        states: Dictionary of argument states.
+        argument_states: Display state for each argument name.
+        initialized: Whether the tool call prefix has been displayed.
         current_argument: Currently formatting argument name.
+
     """
 
     argument_states: dict[str, ArgumentState]
@@ -44,7 +48,9 @@ class ArgumentFormat:
 
     Attributes:
         style: Style to use for formatting.
+        prefix: Initial text to print.
         ensure_newline: Whether to print a newline after the end of the argument.
+
     """
 
     style: Style | None = None
@@ -59,6 +65,7 @@ class FormatSpec:
     Attributes:
         prefix: Initial text to print.
         arguments: Dictionary of argument format specifications.
+
     """
 
     prefix: str
@@ -75,6 +82,7 @@ class Tool:
         parameters: JSON schema for the parameters.
         function: Function to execute.
         format_spec: Specification for the display format of the tool call.
+
     """
 
     name: str

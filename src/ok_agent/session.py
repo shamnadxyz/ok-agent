@@ -185,10 +185,11 @@ def get_previous_session(connection: sqlite3.Connection) -> Session:
 def refresh_models(session: Session, llama_server_url: str, api_key: str) -> bool:
     """Update model list in session.
 
-    Fetches currently available models and update the models list in session.
+    Fetches available models and update the session's model list.
 
     Returns:
-        True if refresh was success otherwise False.
+        True if refresh succeeds and False otherwise.
+
     """
     try:
         session.all_models, session.loaded_models = get_models(
@@ -204,10 +205,11 @@ def refresh_models(session: Session, llama_server_url: str, api_key: str) -> boo
 
 
 def save_history(session: Session):
-    """Save message to the database.
+    """Save unsaved messages to the database.
 
     Args:
         session: Session object containing history.
+
     """
     if not session.history:
         logger.info('Skipped saving history: history empty')

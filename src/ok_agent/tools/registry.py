@@ -67,6 +67,7 @@ class ToolRegistry:
 
         Raises:
             ToolNotFoundError: If the tool is not found.
+
         """
         tool = self._tools.get(name)
 

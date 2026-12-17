@@ -23,7 +23,7 @@ def format_tool_call(
     tool_registry: ToolRegistry,
     include_tool_call_id: bool,
 ) -> str | None:
-    """Format arguments for tool call as per the specfication.
+    """Format arguments for tool call as per the specification.
 
     Args:
         argument_chunk: Tool call argument chunk.
@@ -31,6 +31,7 @@ def format_tool_call(
         state: For tracking the progress of printed arguments.
         tool_registry: Registry of available tools.
         include_tool_call_id: Whether to set tool call id as the suffix.
+
     """
     if 'id' not in tool_call:
         return None

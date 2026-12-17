@@ -29,7 +29,7 @@ def handle_output(
     stderr: str | bytes | None,
     prefix: str | None = None,
 ) -> str:
-    """Returns formatted process response.
+    """Returns formatted process output.
 
     Format message with xml block if stderr is in output.
     Handle long process output saving it to a file and the info in the message.
@@ -38,7 +38,8 @@ def handle_output(
     Args:
         stdout: Content from stdout.
         stderr: Content from stderr.
-        prefix: Info prepended like exit code or timeout.
+        prefix: first line to add in output.
+
     """
     message_lines = []
 

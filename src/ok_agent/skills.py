@@ -17,7 +17,7 @@ class FrontmatterNotFoundError(SkillMetadataError):
 
 
 class MetadataValidationError(SkillMetadataError):
-    """Raised when fields does not conform to the skills specification."""
+    """Raised when fields do not conform to the skills specification."""
 
 
 class SkillMetadata(TypedDict):
@@ -34,12 +34,13 @@ def read_skill_metadata(file: Path) -> SkillMetadata:
     """Returns parsed frontmatter.
 
     Args:
-        path: Path to file having frontmatter.
+        file: File path with frontmatter.
 
     Raises:
         OSError: If fails to read the file.
         FrontmatterNotFoundError: If frontmatter is missing.
         MetadataValidationError: If fields does not conform to the skills specification.
+
     """
     disable_model_invocation = False
 
@@ -93,7 +94,7 @@ def read_skill_metadata(file: Path) -> SkillMetadata:
 
 
 def find_skills(path: Path) -> list[Path]:
-    """Returns the list of skills found.
+    """Returns the list of skill paths.
 
     Args: Path that contains the skill directories.
 
@@ -114,7 +115,6 @@ def find_skills(path: Path) -> list[Path]:
 
 def get_skills() -> list[SkillMetadata]:
     """Returns a list of skill metadata."""
-
     skills = []
     SKILLS_DIRECTORY = 'skills'
 
@@ -151,9 +151,13 @@ def get_skills() -> list[SkillMetadata]:
 
 
 def skills_to_xml(skills: list[SkillMetadata]) -> str | None:
-    """Returns formatted skills for the system prompt.
+    """Formats the skills in xml.
 
     Args: List of skill metadata.
+
+    Returns:
+        Formatted xml or None if none after filtering.
+
     """
     skills_available = [
         skill for skill in skills if not skill['disable_model_invocation']

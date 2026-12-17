@@ -16,6 +16,7 @@ def rescue_partial_json(string: str) -> PartialJsonResult:
         A PartialJsonResult with the repaired JSON string and a flag indicating
         whether the input was structurally complete. For mismatched delimiters,
         returns the original string and False.
+
     """
     BRACES_OPEN = '{'
     BRACES_CLOSE = '}'
