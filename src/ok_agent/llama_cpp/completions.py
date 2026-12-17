@@ -102,9 +102,9 @@ def create_chat_completion(
 
                 try:
                     data: ChatCompletionEvent = json.loads(event.data)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as e:
                     logger.exception('Invalid JSON')
-                    continue
+                    raise CompletionError('failed to parse event data') from e
 
                 if is_error_event(data):
                     error = data['error']
