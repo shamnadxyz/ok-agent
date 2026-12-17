@@ -273,13 +273,15 @@ def app():
     session.skills = get_skills()
     session.connection = connection
 
+    if args.model and (session.model is None or args.model != session.model.id):
+        session.model = Model(id=args.model)
+
+    display_text('Ok Agent', bold=True)
+
     with suppress(ModelsFetchError):
         session.all_models, session.loaded_models = get_models(
             config.llama_server_url, config.api_key
         )
-
-    if args.model and (session.model is None or args.model != session.model.id):
-        session.model = Model(id=args.model)
 
     if session.model is not None:
         try:
@@ -292,8 +294,6 @@ def app():
             display_text(
                 f"failed to fetch model '{session.model.id}': {e}", style='ERROR'
             )
-
-    display_text('Ok Agent', bold=True)
 
     if len(session.history) > 1:
         replay_history(
