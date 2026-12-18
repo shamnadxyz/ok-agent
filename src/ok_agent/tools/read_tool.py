@@ -11,6 +11,10 @@ from ok_agent.validator import ObjectSchema
 OVERFLOW = 'start_line is greater than the line count'
 EMPTY = 'File is empty'
 
+JPEG_HEADER = b'\xff\xd8\xff'
+PNG_HEADER = b'\x89\x50\x4e\x47\x0d\x0a\x1a\x0a'
+WEBP_HEADER = b'RIFF'
+
 parameter_schema: ObjectSchema = {
     'type': 'object',
     'properties': {
@@ -34,21 +38,21 @@ parameter_schema: ObjectSchema = {
 
 
 def _is_supported_image(file: Path) -> str | None:
-    """Returns the MIME type if file is supported image."""
-    if not file.is_file() or not file.exists():
+    """Returns the MIME type of the image if supported."""
+    if not file.is_file():
         return None
-
-    IMAGE_SIGNATURES = {
-        'image/png': b'\x89\x50\x4e\x47\x0d\x0a\x1a\x0a',
-        'image/jpeg': b'\xff\xd8\xff',
-        'image/webp': b'WEBP',
-    }
 
     with open(file, 'br') as f:
         header = f.read(16)
-        for mime, signature in IMAGE_SIGNATURES.items():
-            if signature in header:
-                return mime
+
+    if header.startswith(JPEG_HEADER):
+        return 'image/jpeg'
+    elif header.startswith(PNG_HEADER):
+        return 'image/png'
+    elif header.startswith(WEBP_HEADER) and header[8:12] == b'WEBP':
+        return 'image/webp'
+
+    return None
 
 
 def read_file(
