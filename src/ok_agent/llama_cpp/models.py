@@ -98,7 +98,8 @@ def display_model_progress(llama_server_url: str, api_key: str | None = None) ->
                     model_event = json.loads(sse_event.data)
                 except json.JSONDecodeError:
                     logger.exception('invalid SSE event: %r', sse_event.data)
-                    continue
+                    display_text('Failed to parse event data', style='ERROR')
+                    break
 
                 if model_event['event'] != 'status_change':
                     continue
@@ -107,6 +108,10 @@ def display_model_progress(llama_server_url: str, api_key: str | None = None) ->
                 status = data['status']
 
                 if status == 'loaded':
+                    break
+
+                if status == 'unloaded':
+                    display_text('Model loading failed', style='ERROR')
                     break
 
                 if status in ('failed', 'download_failed'):
