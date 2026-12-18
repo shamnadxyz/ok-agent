@@ -66,6 +66,7 @@ def unload_model(
         api_key=api_key,
         data=data,
         endpoint='/models/unload',
+        query_params={'wait': 1},
         method='POST',
     )
 
