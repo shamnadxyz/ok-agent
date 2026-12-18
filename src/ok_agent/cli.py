@@ -46,9 +46,7 @@ logger = logging.getLogger(__name__)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog='ok-agent', description='A minimal coding agent'
-    )
+    parser = argparse.ArgumentParser(prog='ok', description='A minimal coding agent')
 
     parser.add_argument('-m', '--model', metavar='MODEL_ID')
     parser.add_argument('--llama-server-url')
