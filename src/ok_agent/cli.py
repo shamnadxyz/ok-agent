@@ -186,16 +186,16 @@ def app():
         display_text(str(e), 'ERROR')
         raise SystemExit(1)
 
-    setup_logging(
-        directory=config.log_directory,
-        filename=config.log_filename,
-        max_bytes=config.log_max_bytes,
-        backup_count=config.log_backup_count,
-        log_level=config.log_level,
-    )
-
     if config.log_disable:
         logging.disable(logging.CRITICAL)
+    else:
+        setup_logging(
+            directory=config.log_directory,
+            filename=config.log_filename,
+            max_bytes=config.log_max_bytes,
+            backup_count=config.log_backup_count,
+            log_level=config.log_level,
+        )
 
     apply_cli_overrides(config, args)
 
