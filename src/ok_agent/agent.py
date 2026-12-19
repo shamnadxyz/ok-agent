@@ -43,7 +43,7 @@ class AgentError(Exception):
     """Common base class for all agent exceptions."""
 
 
-class ModelNoneError(Exception):
+class ModelNoneError(AgentError):
     """Raised when model is None."""
 
 
@@ -392,7 +392,7 @@ def run_agent(
 
     """
     if session.model is None:
-        raise AgentError('Model is None')
+        raise ModelNoneError('Model is None')
 
     start = time.monotonic()
     run = AgentRun(model=session.model.id)
