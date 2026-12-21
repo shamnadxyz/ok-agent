@@ -165,14 +165,13 @@ def get_models(
         ModelsFetchError: if failed to fetch or parse the model list.
 
     """
+    data = _get_models(llama_server_url, api_key)
     try:
-        data = _get_models(llama_server_url, api_key)
+        all_models = [entry['id'] for entry in data['data']]
+        loaded_models = [entry['id'] for entry in data['data'] if 'meta' in entry]
     except (KeyError, TypeError) as e:
         raise ModelsFetchError(f'Unexpected models response: {e}') from e
 
-    all_models = [entry['id'] for entry in data['data']]
-
-    loaded_models = [entry['id'] for entry in data['data'] if 'meta' in entry]
 
     return all_models, loaded_models
 
