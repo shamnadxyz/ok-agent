@@ -2,6 +2,7 @@ import json
 import urllib
 import urllib.error
 import urllib.request
+from http.client import HTTPException
 from logging import getLogger
 
 from ok_agent.llama_cpp.types import LlamaCppServerProps, Model
@@ -47,12 +48,13 @@ def load_model(
     )
 
     try:
-        urllib.request.urlopen(request, timeout=5)
+        with urllib.request.urlopen(request, timeout=5):
+            pass
 
     except urllib.error.HTTPError as e:
         raise ModelLoadError(get_response_error_message(e)) from e
-    except (TimeoutError, urllib.error.URLError) as e:
-        raise ModelLoadError(str(e)) from e
+    except (OSError, HTTPException) as e:
+        raise ModelLoadError(str(e) or type(e).__name__) from e
 
 
 def unload_model(
@@ -71,12 +73,13 @@ def unload_model(
     )
 
     try:
-        urllib.request.urlopen(request, timeout=5)
+        with urllib.request.urlopen(request, timeout=5):
+            pass
 
     except urllib.error.HTTPError as e:
         raise ModelUnloadError(get_response_error_message(e)) from e
-    except (TimeoutError, urllib.error.URLError) as e:
-        raise ModelUnloadError(str(e)) from e
+    except (OSError, HTTPException) as e:
+        raise ModelUnloadError(str(e) or type(e).__name__) from e
 
 
 def display_model_progress(llama_server_url: str, api_key: str | None = None) -> None:
@@ -133,9 +136,11 @@ def display_model_progress(llama_server_url: str, api_key: str | None = None) ->
                     end='',
                 )
 
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (OSError, HTTPException) as e:
         logger.exception('model progress stream failed')
-        raise ModelProgressError(f'failed to display progress: {e}') from e
+        raise ModelProgressError(
+            f'failed to display progress: {e or type(e).__name__}'
+        ) from e
     except (KeyError, TypeError) as e:
         raise ModelProgressError(
             f'failed to display progress: unexpected data: {e}'
@@ -189,8 +194,8 @@ def _get_models(llama_server_url: str, api_key: str | None = None) -> dict:
         ) from e
     except TimeoutError as e:
         raise ModelsFetchError('Model request timed out') from e
-    except urllib.error.URLError as e:
-        raise ModelsFetchError(str(e)) from e
+    except (OSError, HTTPException) as e:
+        raise ModelsFetchError(str(e) or type(e).__name__) from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ModelsFetchError('Server returned invalid JSON') from e
 
@@ -246,7 +251,9 @@ def _get_props(
 
     except urllib.error.HTTPError as e:
         raise ModelsFetchError(get_response_error_message(e)) from e
-    except (TimeoutError, urllib.error.URLError) as e:
-        raise ModelsFetchError(str(e)) from e
+    except TimeoutError as e:
+        raise ModelsFetchError('Model request timed out') from e
+    except (OSError, HTTPException) as e:
+        raise ModelsFetchError(str(e) or type(e).__name__) from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ModelsFetchError(f'failed to parse the response {e}') from e

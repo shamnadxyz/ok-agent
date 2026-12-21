@@ -2,6 +2,7 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Generator
+from http.client import HTTPException
 from logging import getLogger
 from typing import Any
 
@@ -55,9 +56,7 @@ def create_chat_completion(
         A ChatCompletionChunk.
 
     Raises:
-        CompletionError: If the server returns an HTTP error, the stream reports
-            an error, or the request raises TimeoutError.
-        URLError: If the connection to the server fails.
+        CompletionError: If the request fails.
 
     """
     payload = {
@@ -117,3 +116,5 @@ def create_chat_completion(
         raise CompletionError(error_message) from e
     except TimeoutError as e:
         raise CompletionError('Completion request timed out') from e
+    except (OSError, HTTPException) as e:
+        raise CompletionError(str(e) or type(e).__name__) from e
