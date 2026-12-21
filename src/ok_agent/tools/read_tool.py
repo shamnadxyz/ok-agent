@@ -3,7 +3,7 @@ import sys
 from itertools import islice
 from pathlib import Path
 
-from ok_agent.constants import MAX_OUTPUT_LINES
+from ok_agent.constants import MAX_IMAGE_BYTES, MAX_OUTPUT_LINES
 from ok_agent.llama_cpp.types import Content
 from ok_agent.tools.types import ArgumentFormat, FormatSpec, Tool
 from ok_agent.validator import ObjectSchema
@@ -85,6 +85,12 @@ def read_file(
 
     try:
         if mime_type := _is_supported_image(file):
+            size = file.stat().st_size
+            if size > MAX_IMAGE_BYTES:
+                return (
+                    f"image '{file.name}' too large: "
+                    f'{size} bytes > {MAX_IMAGE_BYTES} limit'
+                )
             image_bytes = file.read_bytes()
             data = base64.b64encode(image_bytes).decode('ascii')
             return [
