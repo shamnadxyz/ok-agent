@@ -96,6 +96,7 @@ def execute_shell_command(command: str, timeout: float = 10.0) -> str:
             ['sh', '-c', command],
             text=True,
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             timeout=timeout,
             check=False,
         )
