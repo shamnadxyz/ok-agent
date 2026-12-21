@@ -162,8 +162,10 @@ def get_token_stats(response: ModelResponse) -> TokenStatistics | None:
 
 
 def delete_line():
-    display_text('\033[2K', end='')
-    display_text('\033[G', end='')
+    if not sys.stdout.isatty():
+        return
+    sys.stdout.write('\033[2K\033[G')
+    sys.stdout.flush()
 
 
 def unix_timestamp() -> int:
