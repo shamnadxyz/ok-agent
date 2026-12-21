@@ -12,14 +12,17 @@ parameter_schema: ObjectSchema = {
         'path': {
             'type': 'string',
             'description': 'Path to the file.',
+            'minLength': 1,
         },
         'old_string': {
             'type': 'string',
             'description': 'Unique text to be replaced',
+            'minLength': 1,
         },
         'new_string': {
             'type': 'string',
             'description': 'Text to replace with',
+            'minLength': 1,
         },
     },
     'additionalProperties': False,
