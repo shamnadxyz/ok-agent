@@ -78,22 +78,22 @@ def read_file(
     if not (file.is_file() or file.is_symlink()):
         return f"reading '{file.name}' is not supported"
 
-    if mime_type := _is_supported_image(file):
-        image_bytes = file.read_bytes()
-        data = base64.b64encode(image_bytes).decode('ascii')
-        return [
-            {
-                'type': 'image_url',
-                'image_url': {'url': f'data:{mime_type};base64,{data}'},
-            }
-        ]
-
     if start_line > sys.maxsize:
         return f'start_line must not exceed {sys.maxsize}'
     if lines > sys.maxsize:
         return f'lines must not exceed {sys.maxsize}'
 
     try:
+        if mime_type := _is_supported_image(file):
+            image_bytes = file.read_bytes()
+            data = base64.b64encode(image_bytes).decode('ascii')
+            return [
+                {
+                    'type': 'image_url',
+                    'image_url': {'url': f'data:{mime_type};base64,{data}'},
+                }
+            ]
+
         with open(file) as f:
             remaining = islice(f, start_line - 1, None)
             contents = list(islice(remaining, lines))
