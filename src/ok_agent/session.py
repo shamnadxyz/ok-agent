@@ -46,6 +46,7 @@ class Session:
     session_type: SessionType = SessionType.INTERACTIVE
     id: str = field(default_factory=generate_uuid)
     created_at: int = field(default_factory=unix_timestamp)
+    updated_at: int = 0
     model: Model | None = None
     loaded_models: list[str] | None = None
     all_models: list[str] | None = None
@@ -94,7 +95,8 @@ def save_session(connection: sqlite3.Connection, session: Session):
             ON CONFLICT (id) DO UPDATE SET
                 title = excluded.title,
                 model = excluded.model,
-                total_tokens = excluded.total_tokens
+                total_tokens = excluded.total_tokens,
+                updated_at = unixepoch()
             """,
             (
                 session.id,
@@ -119,7 +121,7 @@ def find_sessions(
             FROM sessions
             WHERE title IS NOT NULL
                 AND (:project IS NULL OR project = :project)
-            ORDER BY created_at
+            ORDER BY created_at, id
             """,
             {'project': project},
         )
@@ -133,7 +135,8 @@ _SESSION_SELECT = """
         title,
         model,
         total_tokens,
-        created_at
+        created_at,
+        updated_at
     FROM sessions
 """
 
@@ -153,6 +156,7 @@ def _load_session(cursor: sqlite3.Cursor, missing_message: str) -> Session:
         connection=cursor.connection,
         total_tokens=row['total_tokens'],
         created_at=row['created_at'],
+        updated_at=row['updated_at'],
         history=history,
         saved_messages=len(history),
     )
@@ -166,7 +170,7 @@ def find_session(connection: sqlite3.Connection, id: str) -> Session:
 
 
 def get_previous_session(connection: sqlite3.Connection) -> Session:
-    """Load the latest titled session in the current directory."""
+    """Load the most recently used titled session in the current directory."""
     cwd = str(Path.cwd().resolve())
     with connection:
         cursor = connection.execute(
@@ -174,7 +178,7 @@ def get_previous_session(connection: sqlite3.Connection) -> Session:
             + """
             WHERE project = ?
                 AND title IS NOT NULL
-            ORDER BY created_at DESC
+            ORDER BY updated_at DESC, id DESC
             LIMIT 1
             """,
             (cwd,),
