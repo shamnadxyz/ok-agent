@@ -45,7 +45,7 @@ def read_skill_metadata(file: Path) -> SkillMetadata:
     disable_model_invocation = False
 
     name = None
-    NAME_REGEX = re.compile(r'^[a-z0-9][a-z0-9-]{,62}[a-z0-9]$')
+    NAME_REGEX = re.compile(r'^(?!-)[a-z0-9-]{1,62}(?<!-)$')
 
     EXCLUDE_SKILLS_FIELD = 'disable-model-invocation'
 
