@@ -106,8 +106,6 @@ def _format_tool_call(
             state.current_argument = name
 
         if not state.initialized:
-            text_parts.append('\n')
-
             if include_tool_call_id:
                 text_parts.append(format_text(f'[{tool_call_id}]\n', style='SECONDARY'))
 
