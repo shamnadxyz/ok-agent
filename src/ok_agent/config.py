@@ -17,7 +17,7 @@ CONFIG_SCHEMA: ObjectSchema = {
         'api_key': {'type': 'string'},
         'prompt_history_length': {'type': 'integer'},
         'preserve_reasoning': {'type': 'boolean'},
-        'model': {'type': 'string'},
+        'model': {'type': 'string', 'minLength': 1},
         'prompt': {'type': 'string'},
         'max_turns': {'type': 'integer', 'minimum': 1},
         'show_tool_result': {'type': 'boolean'},
