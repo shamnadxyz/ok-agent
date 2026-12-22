@@ -15,7 +15,6 @@ CONFIG_SCHEMA: ObjectSchema = {
     'properties': {
         'llama_server_url': {'type': 'string'},
         'api_key': {'type': 'string'},
-        'prompt_history_length': {'type': 'integer'},
         'preserve_reasoning': {'type': 'boolean'},
         'model': {'type': 'string', 'minLength': 1},
         'prompt': {'type': 'string'},
@@ -41,7 +40,6 @@ class Config:
     llama_server_url: str
     api_key: str = ''
     preserve_reasoning: bool = False
-    prompt_history_length: int = 1000
     model: Model | None = None
     prompt: str = '> '
     max_turns: int = 15

@@ -1,6 +1,7 @@
 import argparse
 import atexit
 import logging
+import readline
 import sqlite3
 import termios
 import textwrap
@@ -22,7 +23,10 @@ from ok_agent.session import (
     display_session_info,
     find_session,
     find_sessions,
+    get_input_history,
     get_previous_session,
+    save_input,
+    save_session,
     session_history_to_messages,
 )
 from ok_agent.skills import get_skills
@@ -116,7 +120,7 @@ def repl(
     session: Session,
     config: Config,
 ):
-    init_readline(session, config)
+    init_readline(session)
 
     if not session.history:
         session.history.append(get_system_prompt(session.skills))
@@ -134,6 +138,8 @@ def repl(
 
         if query == '':
             continue
+
+        save_input(session, user_input=query)
 
         if query.startswith('/'):
             invoke_agent, query = handle_commands(
@@ -260,6 +266,11 @@ def app():
             display_text(str(e), style='ERROR')
             raise SystemExit(1)
 
+        input_history = get_input_history(connection, session.id)
+
+        for entry in input_history:
+            readline.add_history(entry)
+
     if session is None:
         session = Session(
             connection=connection,
@@ -300,6 +311,7 @@ def app():
             config,
         )
 
+    save_session(connection, session)
     atexit.register(temporary.remove_temp_files)
     try:
         repl(

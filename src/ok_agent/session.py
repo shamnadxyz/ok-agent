@@ -208,6 +208,41 @@ def refresh_models(session: Session, llama_server_url: str, api_key: str) -> boo
     return True
 
 
+def save_input(session: Session, user_input: str):
+    try:
+        with session.connection as conn:
+            conn.execute(
+                """
+                    INSERT INTO input_history (
+                        session_id, text
+                    )
+                    VALUES (?, ?)
+                    """,
+                (
+                    session.id,
+                    user_input,
+                ),
+            )
+
+    except sqlite3.Error as e:
+        err_msg = f'Failed to save user input: {e}'
+        logger.error(err_msg)
+        display_text(err_msg, style='ERROR')
+
+
+def get_input_history(conn: sqlite3.Connection, session_id: str) -> list[str]:
+    rows = conn.execute(
+        """
+        SELECT text 
+        FROM input_history
+        WHERE session_id = ?
+        """,
+        (session_id,),
+    ).fetchall()
+
+    return [row[0] for row in rows]
+
+
 def save_history(session: Session):
     """Save unsaved messages to the database.
 

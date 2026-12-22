@@ -28,6 +28,14 @@ CREATE TABLE IF NOT EXISTS history (
     UNIQUE (session_id, idx),
     FOREIGN KEY (session_id) REFERENCES sessions(id)
 );
+
+CREATE TABLE IF NOT EXISTS input_history (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (session_id) REFERENCES sessions(id)
+);
 """
 
 

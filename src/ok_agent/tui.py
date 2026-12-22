@@ -1,9 +1,7 @@
-import atexit
 import readline
 import sys
 import termios
 from contextlib import contextmanager
-from pathlib import Path
 
 from ok_agent.commands import Command
 from ok_agent.config import Config
@@ -125,12 +123,9 @@ def replay_history(
                             display_text(formatted_text, end='')
 
 
-def init_readline(session: Session, config: Config):
+def init_readline(session: Session):
     if not sys.stdin.isatty():
         return
-
-    home = Path.home()
-    histfile = home / '.ok_history'
 
     readline.parse_and_bind(r'set completion-ignore-case on')
     readline.parse_and_bind(r'set enable-bracketed-paste on')
@@ -141,17 +136,4 @@ def init_readline(session: Session, config: Config):
     readline.parse_and_bind(r'"\C-p": history-search-backward')
     readline.parse_and_bind(r'"\C-n": history-search-forward')
 
-    try:
-        readline.read_history_file(histfile)
-        h_len = readline.get_current_history_length()
-    except FileNotFoundError:
-        histfile.touch()
-        h_len = 0
-
-    def save(prev_h_len, histfile):
-        new_h_len = readline.get_current_history_length()
-        readline.set_history_length(config.prompt_history_length)
-        readline.append_history_file(new_h_len - prev_h_len, histfile)
-
-    atexit.register(save, h_len, histfile)
     _init_completions(session)
