@@ -28,7 +28,7 @@ parameter_schema: ObjectSchema = {
         },
         'lines': {
             'type': 'integer',
-            'description': 'Number of lines to read.',
+            'description': 'Maximum number of lines to read.',
             'minimum': 1,
         },
     },
@@ -131,7 +131,7 @@ format_spec = FormatSpec(
 
 read_tool = Tool(
     name='read',
-    description='Read files. Supported image formats: png, jpeg, and webp.',
+    description='Read the contents of a file. Supported image formats: png, jpeg, and webp.',
     parameters=parameter_schema,
     function=read_file,
     format_spec=format_spec,
