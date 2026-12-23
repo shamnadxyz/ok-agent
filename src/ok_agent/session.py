@@ -10,7 +10,6 @@ from ok_agent.llama_cpp.models import ModelsFetchError, get_models
 from ok_agent.llama_cpp.types import Message, Model
 from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
-from ok_agent.types import AgentMessage, SystemMessage, ToolResult, UserMessage
 from ok_agent.utils import (
     display_text,
     generate_uuid,
@@ -35,18 +34,13 @@ class SessionEntry(NamedTuple):
     title: str
 
 
-type History = AgentMessage | ToolResult | UserMessage | SystemMessage
-
-
 @dataclass(slots=True)
 class Session:
     project: str
     connection: sqlite3.Connection
-    history: list[History] = field(default_factory=list)
-    session_type: SessionType = SessionType.INTERACTIVE
     id: str = field(default_factory=generate_uuid)
-    created_at: int = field(default_factory=unix_timestamp)
-    updated_at: int = 0
+    messages: list[Message] = field(default_factory=list)
+    session_type: SessionType = SessionType.INTERACTIVE
     model: Model | None = None
     loaded_models: list[str] | None = None
     all_models: list[str] | None = None
@@ -55,6 +49,8 @@ class Session:
     title: str | None = None
     saved_messages: int = 0
     total_tokens: int = 0
+    created_at: int = field(default_factory=unix_timestamp)
+    updated_at: int = 0
 
 
 def display_session_info(session: Session):
@@ -75,10 +71,6 @@ def display_session_info(session: Session):
     usage_percentage = round((session.total_tokens / context_window) * 100)
 
     display_text(f'({usage}/{window}) [{usage_percentage}%]')
-
-
-def session_history_to_messages(history: list[History]) -> list[Message]:
-    return [entry['message'] for entry in history]
 
 
 def save_session(connection: sqlite3.Connection, session: Session):
@@ -147,7 +139,7 @@ def _load_session(cursor: sqlite3.Cursor, missing_message: str) -> Session:
     if row is None:
         raise SessionError(missing_message)
 
-    history = _get_session_history(cursor.connection, row['id'])
+    messages = _get_messages(cursor.connection, row['id'])
     return Session(
         id=row['id'],
         project=row['project'],
@@ -157,8 +149,8 @@ def _load_session(cursor: sqlite3.Cursor, missing_message: str) -> Session:
         total_tokens=row['total_tokens'],
         created_at=row['created_at'],
         updated_at=row['updated_at'],
-        history=history,
-        saved_messages=len(history),
+        messages=messages,
+        saved_messages=len(messages),
     )
 
 
@@ -243,62 +235,54 @@ def get_input_history(conn: sqlite3.Connection, session_id: str) -> list[str]:
     return [row[0] for row in rows]
 
 
-def save_history(session: Session):
+def save_messages(session: Session):
     """Save unsaved messages to the database.
 
     Args:
-        session: Session object containing history.
+        session: Session object containing messages.
 
     """
-    if not session.history:
-        logger.info('Skipped saving history: history empty')
+    if not session.messages:
+        logger.info('Skipped saving messages: messages empty')
         return
 
-    if len(session.history) == session.saved_messages:
+    if len(session.messages) == session.saved_messages:
         return
 
     try:
         with session.connection as conn:
             save_session(conn, session)
-            for idx in range(session.saved_messages, len(session.history)):
-                entry = session.history[idx]
+            for idx in range(session.saved_messages, len(session.messages)):
+                message = session.messages[idx]
                 conn.execute(
                     """
-                    INSERT INTO history (
-                        session_id, type, idx, message, metadata
+                    INSERT INTO messages (
+                        session_id, idx, message
                     )
-                    VALUES (?, ?, ?, jsonb(?), jsonb(?))
+                    VALUES (?, ?, jsonb(?))
                     ON CONFLICT (session_id, idx) DO NOTHING
                     """,
                     (
                         session.id,
-                        entry['type'],
                         idx,
-                        json.dumps(entry['message']),
-                        json.dumps(entry.get('metadata')),
+                        json.dumps(message),
                     ),
                 )
 
-        session.saved_messages = len(session.history)
+        session.saved_messages = len(session.messages)
     except sqlite3.Error as e:
-        err_msg = f'Failed to save history: {e}'
+        err_msg = f'Failed to save messages: {e}'
         logger.error(err_msg)
         display_text(err_msg, style='ERROR')
 
 
-def _get_session_history(conn: sqlite3.Connection, session_id: str) -> list[History]:
+def _get_messages(conn: sqlite3.Connection, session_id: str) -> list[Message]:
     row = conn.execute(
         """
-        SELECT json_group_array(
-            json_object(
-                'type', type,
-                'message', json(message),
-                'metadata', json(metadata)
-            )
-        )
+        SELECT json_group_array(json(message))
         FROM (
-            SELECT type, message, metadata
-            FROM history
+            SELECT message
+            FROM messages
             WHERE session_id = ?
             ORDER BY idx
         )

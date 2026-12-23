@@ -27,7 +27,6 @@ from ok_agent.session import (
     get_previous_session,
     save_input,
     save_session,
-    session_history_to_messages,
 )
 from ok_agent.skills import get_skills
 from ok_agent.temporary import temporary
@@ -122,8 +121,8 @@ def repl(
 ):
     init_readline(session)
 
-    if not session.history:
-        session.history.append(get_system_prompt(session.skills))
+    if not session.messages:
+        session.messages.append(get_system_prompt(session.skills))
 
     while True:
         display_text()
@@ -280,7 +279,6 @@ def app():
 
     session.tool_registry = tool_registry
     session.skills = get_skills()
-    session.connection = connection
 
     if args.model and (session.model is None or args.model != session.model.id):
         session.model = Model(id=args.model)
@@ -304,9 +302,9 @@ def app():
                 f"failed to fetch model '{session.model.id}': {e}", style='ERROR'
             )
 
-    if len(session.history) > 1:
+    if len(session.messages) > 1:
         replay_history(
-            session_history_to_messages(session.history),
+            session.messages,
             tool_registry,
             config,
         )

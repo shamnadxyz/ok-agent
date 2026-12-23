@@ -17,13 +17,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS history (
+CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
     session_id TEXT NOT NULL,
-    type TEXT NOT NULL CHECK (type in ('system_message', 'user_message', 'tool_result', 'agent_message')),
     idx INTEGER NOT NULL,
     message BLOB NOT NULL,
-    metadata BLOB,
     created_at INTEGER NOT NULL DEFAULT (unixepoch()),
     UNIQUE (session_id, idx),
     FOREIGN KEY (session_id) REFERENCES sessions(id)

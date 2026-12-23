@@ -112,11 +112,11 @@ def handle_commands(
             display_text('Refreshed the model list', style='OK')
 
     elif query == Command.RESEND_MESSAGES:
-        if not session.history:
+        if not session.messages:
             display_text('resend aborted: empty history', style='ERROR')
             return CommandResult(False)
 
-        previous_message = session.history[-1]['message']
+        previous_message = session.messages[-1]
 
         # Resend message history only when
         # the previous message role is tool or user

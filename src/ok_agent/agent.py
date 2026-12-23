@@ -16,8 +16,11 @@ from ok_agent.llama_cpp.completions import (
 from ok_agent.llama_cpp.tools import (
     tool_to_function_tool,
 )
-from ok_agent.llama_cpp.types import MessageToolCallChunk
-from ok_agent.session import Session, save_history, session_history_to_messages
+from ok_agent.llama_cpp.types import MessageToolCallChunk, ToolMessage
+from ok_agent.session import (
+    Session,
+    save_messages,
+)
 from ok_agent.skills import SkillMetadata, skills_to_xml
 from ok_agent.tools import (
     ToolDisplayState,
@@ -26,13 +29,10 @@ from ok_agent.tools import (
     format_tool_call,
 )
 from ok_agent.tools.display import display_tool_result
-from ok_agent.types import ModelResponse, SystemMessage, ToolResult, ToolStatus
 from ok_agent.utils import (
-    create_tool_response,
-    create_user_message,
+    create_tool_message,
     display_text,
     get_token_stats,
-    model_response_to_agent_message,
     number_to_human_readable,
 )
 
@@ -104,10 +104,21 @@ class AgentRun:
         display_text(f'{text} ({", ".join(additional_info)})', style='DIM')
 
 
+@dataclass(slots=False, frozen=True)
+class ModelResponse:
+    id: str
+    message: lt.AssistantMessage
+    finish_reason: lt.FinishReason
+    model: str
+    created: int
+    finished: int
+    timings: lt.CompletionTimings | None = None
+
+
 def get_system_prompt(
     skills: list[SkillMetadata] | None = None,
     additional_instructions: str | None = None,
-) -> SystemMessage:
+) -> lt.SystemMessage:
     system_message: lt.Content = []
 
     agents = Path('AGENTS.md')
@@ -135,10 +146,7 @@ def get_system_prompt(
         },
     )
 
-    return {
-        'type': 'system_message',
-        'message': {'role': 'system', 'content': system_message},
-    }
+    return {'role': 'system', 'content': system_message}
 
 
 def _remove_reasoning(assistant_message: lt.AssistantMessage) -> lt.AssistantMessage:
@@ -411,14 +419,14 @@ def run_agent(
         ]
 
     if query:
-        session.history.append(create_user_message(query))
-        save_history(session)
+        session.messages.append({'role': 'user', 'content': query})
+        save_messages(session)
 
     kwargs = {
         'preserve_thinking': preserve_reasoning,
     }
 
-    messages = session_history_to_messages(session.history)
+    messages = session.messages.copy()
 
     if not preserve_reasoning:
         messages = clear_reasoning(messages)
@@ -446,7 +454,7 @@ def run_agent(
 
         assistant_response = response.message
 
-        if token_stats := get_token_stats(response):
+        if token_stats := get_token_stats(response.timings):
             session.total_tokens = token_stats.total_tokens
             run.output_tokens += token_stats.output_tokens
 
@@ -458,8 +466,8 @@ def run_agent(
             if 'content' not in assistant_response:
                 raise CompletionError('missing content')
 
-            session.history.append(model_response_to_agent_message(response))
-            save_history(session)
+            session.messages.append(response.message)
+            save_messages(session)
             break
 
         elif response.finish_reason == 'tool_calls':
@@ -473,34 +481,37 @@ def run_agent(
             tool_calls = assistant_response['tool_calls']
             run.tool_call_count += len(tool_calls)
 
-            session.history.append(model_response_to_agent_message(response))
-            tool_results: list[ToolResult] = []
+            session.messages.append(response.message)
+            tool_messages: list[ToolMessage] = []
 
             try:
-                save_history(session)
+                save_messages(session)
 
                 for tool_call in tool_calls:
-                    tool_results.append(session.tool_registry.execute_tool(tool_call))
+                    tool_messages.append(
+                        create_tool_message(
+                            tool_call=tool_call,
+                            content=session.tool_registry.execute_tool(tool_call),
+                        )
+                    )
             except KeyboardInterrupt:
-                tool_results.extend(
-                    create_tool_response(
+                tool_messages.extend(
+                    create_tool_message(
                         tool_call=tool_call,
                         content='aborted',
-                        status=ToolStatus.INTERRUPTED,
                     )
-                    for tool_call in tool_calls[len(tool_results) :]
+                    for tool_call in tool_calls[len(tool_messages) :]
                 )
                 raise
             finally:
-                session.history.extend(tool_results)
-                save_history(session)
+                session.messages.extend(tool_messages)
+                save_messages(session)
 
             messages.append(
                 assistant_response
                 if preserve_reasoning
                 else _remove_reasoning(assistant_response)
             )
-            tool_messages = [result['message'] for result in tool_results]
             messages.extend(tool_messages)
 
             if show_tool_result:

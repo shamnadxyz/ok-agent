@@ -4,6 +4,7 @@ from logging import getLogger
 from typing import Literal, NamedTuple
 from uuid import uuid4
 
+import ok_agent.llama_cpp.types as lt
 from ok_agent.ansi_sequences import (
     BOLD,
     BRIGHT_BLUE,
@@ -13,14 +14,6 @@ from ok_agent.ansi_sequences import (
     BRIGHT_RED,
     BRIGHT_YELLOW,
     RESET,
-)
-from ok_agent.llama_cpp.types import Content, MessageToolCall
-from ok_agent.types import (
-    AgentMessage,
-    ModelResponse,
-    ToolResult,
-    ToolStatus,
-    UserMessage,
 )
 
 logger = getLogger(__name__)
@@ -97,7 +90,7 @@ def display_text(
     sys.stdout.flush()
 
 
-def content_to_text(content: Content) -> str:
+def content_to_text(content: lt.Content) -> str:
     """Returns a string combining the text parts."""
     if isinstance(content, list):
         return ''.join(part['text'] for part in content if part['type'] == 'text')
@@ -105,60 +98,27 @@ def content_to_text(content: Content) -> str:
     return content
 
 
-def create_tool_response(
-    tool_call: MessageToolCall,
+def create_tool_message(
+    tool_call: lt.MessageToolCall,
     content: str,
-    status: ToolStatus,
-    duration: float = 0.0,
-) -> ToolResult:
+) -> lt.ToolMessage:
     return {
-        'type': 'tool_result',
-        'message': {
-            'role': 'tool',
-            'tool_call_id': tool_call['id'],
-            'content': content,
-        },
-        'metadata': {'duration': duration, 'status': status},
+        'role': 'tool',
+        'tool_call_id': tool_call['id'],
+        'content': content,
     }
 
 
-def create_user_message(content: str) -> UserMessage:
-    return {
-        'type': 'user_message',
-        'message': {'role': 'user', 'content': content},
-        'metadata': {'sender': 'human'},
-    }
+def get_token_stats(timings: lt.CompletionTimings | None) -> TokenStatistics | None:
+    if timings is None:
+        return None
 
-
-def model_response_to_agent_message(response: ModelResponse) -> AgentMessage:
-    agent_message: AgentMessage = {
-        'type': 'agent_message',
-        'message': response.message,
-        'metadata': {
-            'finish_reason': response.finish_reason,
-            'model': response.model,
-            'created': response.created,
-            'finished': response.finished,
-        },
-    }
-    if response.timings:
-        agent_message['metadata']['timings'] = response.timings
-
-    return agent_message
-
-
-def get_token_stats(response: ModelResponse) -> TokenStatistics | None:
-    if response.timings is not None:
-        output_tokens = response.timings['predicted_n']
-        total_tokens = (
-            response.timings['prompt_n'] + response.timings['cache_n'] + output_tokens
-        )
-        return TokenStatistics(
-            output_tokens=output_tokens,
-            total_tokens=total_tokens,
-        )
-
-    return None
+    output_tokens = timings['predicted_n']
+    total_tokens = timings['prompt_n'] + timings['cache_n'] + output_tokens
+    return TokenStatistics(
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+    )
 
 
 def delete_line():
