@@ -104,21 +104,13 @@ class AgentRun:
         display_text(f'{text} ({", ".join(additional_info)})', style='DIM')
 
 
-def get_system_prompt(skills: list[SkillMetadata] | None = None) -> SystemMessage:
+def get_system_prompt(
+    skills: list[SkillMetadata] | None = None,
+    additional_instructions: str | None = None,
+) -> SystemMessage:
+    system_message: lt.Content = []
+
     agents = Path('AGENTS.md')
-
-    system_message: lt.Content = [
-        {
-            'type': 'text',
-            'text': textwrap.dedent(f"""\
-                You are a helpful coding agent.
-
-                cwd:"{Path.cwd()}"
-                Tools will be run relative to this directory.
-                """),
-        },
-    ]
-
     if agents.exists():
         try:
             content = agents.read_text(encoding='utf-8')
@@ -128,6 +120,20 @@ def get_system_prompt(skills: list[SkillMetadata] | None = None) -> SystemMessag
 
     if skills and (formatted_skills := skills_to_xml(skills)):
         system_message.append({'type': 'text', 'text': formatted_skills})
+
+    if additional_instructions:
+        system_message.append({'type': 'text', 'text': additional_instructions})
+
+    system_message.append(
+        {
+            'type': 'text',
+            'text': textwrap.dedent(f"""\
+                You are a helpful coding agent.
+
+                PWD: "{Path.cwd()}"
+                """),
+        },
+    )
 
     return {
         'type': 'system_message',
