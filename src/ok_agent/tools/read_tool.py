@@ -18,9 +18,7 @@ WEBP_HEADER = b'RIFF'
 parameter_schema: ObjectSchema = {
     'type': 'object',
     'properties': {
-        'path': {
-            'type': 'string',
-        },
+        'path': {'type': 'string', 'description': 'Path to the file.'},
         'start_line': {
             'type': 'integer',
             'description': 'Line to start reading.',

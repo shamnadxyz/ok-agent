@@ -14,7 +14,7 @@ parameter_schema: ObjectSchema = {
         },
         'content': {
             'type': 'string',
-            'description': 'Content to write',
+            'description': 'Content to write.',
         },
     },
     'additionalProperties': False,
@@ -47,7 +47,7 @@ format_spec = FormatSpec(
 
 write_tool = Tool(
     name='write',
-    description='Write to a file. Parent dirs are created if missing.',
+    description="Write to a file. Parent directories are created if it doesn't exist.",
     parameters=parameter_schema,
     function=write_file,
     format_spec=format_spec,

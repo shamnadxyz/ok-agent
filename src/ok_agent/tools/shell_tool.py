@@ -16,7 +16,7 @@ parameter_schema: ObjectSchema = {
         },
         'timeout': {
             'type': 'number',
-            'description': 'command timeout in seconds (default: 10)',
+            'description': 'Command timeout in seconds (default: 10)',
         },
     },
     'additionalProperties': False,

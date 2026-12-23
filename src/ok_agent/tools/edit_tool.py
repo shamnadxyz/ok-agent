@@ -16,12 +16,12 @@ parameter_schema: ObjectSchema = {
         },
         'old_string': {
             'type': 'string',
-            'description': 'Unique text to be replaced',
+            'description': 'Exact string to be replaced.',
             'minLength': 1,
         },
         'new_string': {
             'type': 'string',
-            'description': 'Text to replace with',
+            'description': 'String to replace the old_string.',
             'minLength': 1,
         },
     },
@@ -80,6 +80,7 @@ format_spec = FormatSpec(
 
 edit_tool = Tool(
     name='edit',
+    description='Edit a file contents.',
     parameters=parameter_schema,
     function=edit_file,
     format_spec=format_spec,
