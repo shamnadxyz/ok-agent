@@ -73,6 +73,9 @@ def handle_model_selection(session: Session, model_id: str, config: Config):
         display_text('Please pass the model id')
         return
 
+    if session.model is not None and session.model.id == model_id:
+        return
+
     try:
         model = get_model_props(
             model_id=model_id,
@@ -81,9 +84,6 @@ def handle_model_selection(session: Session, model_id: str, config: Config):
         )
     except ModelsFetchError as e:
         display_text(f'failed to fetch model props: {e}', style='ERROR')
-        return
-
-    if session.model is not None and model.id == session.model.id:
         return
 
     session.model = model
