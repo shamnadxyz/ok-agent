@@ -1,7 +1,5 @@
 import sqlite3
 
-from ok_agent.constants import DB_PATH
-
 INIT_COMMANDS = """
 PRAGMA foreign_keys = ON;
 
@@ -37,9 +35,6 @@ CREATE TABLE IF NOT EXISTS input_history (
 """
 
 
-def init_db() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+def init_db(conn: sqlite3.Connection) -> None:
     with conn:
         conn.executescript(INIT_COMMANDS)
-    return conn

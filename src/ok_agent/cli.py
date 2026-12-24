@@ -12,6 +12,7 @@ from urllib.error import URLError
 from ok_agent.agent import LimitError, NoResponseError, get_system_prompt, run_agent
 from ok_agent.commands import handle_commands
 from ok_agent.config import Config, ConfigError, get_config
+from ok_agent.constants import APP_DATA_DIR, DB_PATH
 from ok_agent.db import init_db
 from ok_agent.llama_cpp.completions import CompletionError
 from ok_agent.llama_cpp.models import ModelsFetchError, get_model_props, get_models
@@ -182,14 +183,45 @@ def repl(
             continue
 
 
+def build_tool_registry(tools: str | None = None) -> ToolRegistry:
+    registry = ToolRegistry(
+        [
+            read_tool,
+            write_tool,
+            edit_tool,
+            shell_tool,
+        ]
+    )
+
+    if tools is None:
+        return registry
+
+    tool_names = [tool.strip() for tool in tools.split(',') if tool.strip()]
+    try:
+        selected = [registry.get_tool(name) for name in tool_names]
+    except ToolNotFoundError as e:
+        display_text(str(e), 'ERROR')
+        raise SystemExit(1)
+
+    return ToolRegistry(selected)
+
+
 def app():
     args = parse_args()
+
+    tool_registry = build_tool_registry(args.tools)
+
+    if args.list_tools:
+        display_text('\n'.join(tool_registry.get_tools()))
+        return
 
     try:
         config = get_config()
     except ConfigError as e:
         display_text(str(e), 'ERROR')
         raise SystemExit(1)
+
+    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     if config.log_disable:
         logging.disable(logging.CRITICAL)
@@ -204,31 +236,8 @@ def app():
 
     apply_cli_overrides(config, args)
 
-    tool_registry = ToolRegistry(
-        [
-            read_tool,
-            write_tool,
-            edit_tool,
-            shell_tool,
-        ]
-    )
-
-    if args.tools:
-        tools = [tool.strip() for tool in args.tools.split(',')]
-        try:
-            tool_registry = ToolRegistry(
-                [tool_registry.get_tool(tool) for tool in tools]
-            )
-        except ToolNotFoundError as e:
-            logger.error(e)
-            display_text(str(e), 'ERROR')
-            raise SystemExit(1)
-
-    if args.list_tools:
-        display_text('\n'.join(tool_registry.get_tools()))
-        return
-
-    connection = init_db()
+    connection = sqlite3.connect(DB_PATH)
+    init_db(connection)
 
     if args.list_history:
         try:

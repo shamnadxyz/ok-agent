@@ -1,10 +1,8 @@
 import json
-import os
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
-from ok_agent.constants import PROGRAM_NAME, STATE_DIR
+from ok_agent.constants import APP_DATA_DIR, CONFIG_PATH
 from ok_agent.llama_cpp.types import Model
 from ok_agent.validator import ObjectSchema
 from ok_agent.validator import validate_object as validate_config
@@ -44,29 +42,12 @@ class Config:
     prompt: str = '> '
     max_turns: int = 15
     show_tool_result: bool = True
-    log_directory: str = f'{STATE_DIR}/logs'
+    log_directory: str = f'{APP_DATA_DIR}/logs'
     log_filename: str = 'app.log'
     log_max_bytes: int = 10 * 1024 * 1024
     log_backup_count: int = 2
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR'] = 'ERROR'
     log_disable: bool = False
-
-
-def get_config_path() -> Path:
-    xdg_config_path = os.getenv('XDG_CONFIG_HOME')
-    CONFIG_FILENAME = 'config.json'
-    DOT_CONFIG = Path.home() / '.config' / PROGRAM_NAME / CONFIG_FILENAME
-    HOME_CONFIG = Path.home() / f'.{PROGRAM_NAME}' / CONFIG_FILENAME
-
-    if xdg_config_path:
-        config_file = Path(xdg_config_path) / PROGRAM_NAME / CONFIG_FILENAME
-        if config_file.exists():
-            return config_file
-
-    if DOT_CONFIG.exists():
-        return DOT_CONFIG
-
-    return HOME_CONFIG
 
 
 class ConfigError(ValidationError):
@@ -80,12 +61,10 @@ def get_config() -> Config:
         ConfigError: If the configuration file is missing, unreadable, or invalid.
 
     """
-    config_file = get_config_path()
-
     try:
-        if not config_file.exists():
+        if not CONFIG_PATH.exists():
             raise FileNotFoundError('configuration file not found')
-        with open(config_file, encoding='utf-8') as f:
+        with open(CONFIG_PATH, encoding='utf-8') as f:
             config = json.load(f)
 
         if not isinstance(config, dict):
