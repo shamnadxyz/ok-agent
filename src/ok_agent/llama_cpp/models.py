@@ -132,7 +132,7 @@ def display_model_progress(llama_server_url: str, api_key: str | None = None) ->
                 percent = round(progress['value'] * 100)
                 delete_line()
                 display_text(
-                    f"loading {model_event['model']} '{progress['current']}' {percent}%",
+                    f'Loading {progress["current"]} {percent}%',
                     end='',
                 )
 
@@ -171,7 +171,6 @@ def get_models(
         loaded_models = [entry['id'] for entry in data['data'] if 'meta' in entry]
     except (KeyError, TypeError) as e:
         raise ModelsFetchError(f'Unexpected models response: {e}') from e
-
 
     return all_models, loaded_models
 
