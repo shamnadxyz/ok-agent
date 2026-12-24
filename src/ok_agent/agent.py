@@ -141,7 +141,7 @@ def get_system_prompt(
             'text': textwrap.dedent(f"""\
                 You are a helpful coding agent.
 
-                PWD: "{Path.cwd()}"
+                cwd: "{Path.cwd()}"
                 """),
         },
     )
