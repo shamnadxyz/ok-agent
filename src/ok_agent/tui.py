@@ -11,10 +11,10 @@ from ok_agent.tools import ToolDisplayState, ToolRegistry, format_tool_call
 from ok_agent.tools.display import display_tool_result
 from ok_agent.utils import content_to_text, display_text
 
-MODEL_COMMAND_FILTERS: dict[Command, ServerModelStatus | None] = {
-    Command.LOAD_MODEL: 'unloaded',
-    Command.UNLOAD_MODEL: 'loaded',
-    Command.SELECT_MODEL: None,
+MODEL_COMMAND_FILTERS: dict[Command, tuple[ServerModelStatus | None, ...]] = {
+    Command.LOAD_MODEL: ('unloaded',),
+    Command.UNLOAD_MODEL: ('loaded',),
+    Command.SELECT_MODEL: ('loaded', None),
 }
 
 
@@ -65,7 +65,7 @@ def _init_completions(session: Session):
                 completions = [
                     f'{command} {model.id}'
                     for model in session.models
-                    if required is None or model.status == required
+                    if model.status in required
                 ]
 
         candidates = [command for command in completions if command.startswith(text)]
