@@ -1,8 +1,11 @@
 import json
+from collections.abc import Iterator
 
+from ok_agent.llama_cpp.client import ModelEventsError
 from ok_agent.llama_cpp.types import (
     MessageToolCall,
     MessageToolCallChunk,
+    ModelSseEvent,
     ToolMessage,
 )
 from ok_agent.tools.registry import ToolNotFoundError, ToolRegistry
@@ -13,7 +16,7 @@ from ok_agent.tools.types import (
     ToolDisplayState,
 )
 from ok_agent.tools.utils import rescue_partial_json
-from ok_agent.utils import content_to_text, display_text, format_text
+from ok_agent.utils import content_to_text, delete_line, display_text, format_text
 
 
 def format_tool_call(
@@ -156,3 +159,36 @@ def display_tool_result(tool_results: list[ToolMessage]):
 
         text = content_to_text(tool_result['content'])
         display_text(text)
+
+
+def display_model_progress(events: Iterator[ModelSseEvent]):
+    for event in events:
+        if 'data' not in event:
+            continue
+
+        if event['event'] != 'status_change':
+            continue
+
+        data = event['data']
+        status = data['status']
+
+        if status == 'loaded':
+            break
+
+        if status == 'unloaded':
+            exit_code = data.get('exit_code', 0)
+            if exit_code != 0:
+                raise ModelEventsError(f'Model failed to load (exit code: {exit_code})')
+            break
+
+        progress = data.get('progress')
+        if not progress or 'value' not in progress:
+            continue
+
+        percent = round(progress['value'] * 100)
+        delete_line()
+        display_text(
+            f'Loading {progress["current"]} {percent}%',
+            end='',
+        )
+    delete_line()

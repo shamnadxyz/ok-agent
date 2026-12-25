@@ -3,7 +3,7 @@ import urllib
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from http.client import HTTPException
 from logging import getLogger
 from typing import Any, Literal
@@ -19,10 +19,10 @@ from ok_agent.llama_cpp.types import (
     Model,
     ModelEntry,
     ModelsListResponse,
+    ModelSseEvent,
     is_error_event,
 )
 from ok_agent.sse import parse_event_stream
-from ok_agent.utils import delete_line, display_text
 
 logger = getLogger(__name__)
 
@@ -44,11 +44,11 @@ class ModelError(Exception):
 
 
 class ModelHandlingError(ModelError):
-    """Raised when failing to load or unload a model."""
+    """Raised when fails to load or unload a model."""
 
 
-class ModelProgressError(ModelError):
-    """Raised when failing to read model loading progress."""
+class ModelEventsError(ModelError):
+    """Raised when fails to read model events."""
 
 
 class ModelsFetchError(ModelError):
@@ -235,69 +235,32 @@ class LlamaClient:
         except KeyError as e:
             raise ModelsFetchError(f'missing expected fields: {e}')
 
-    def display_model_progress(self) -> None:
-        """Displays model loading progress."""
+    def model_events(self) -> Iterator[ModelSseEvent]:
         request = self._build_request(
             endpoint='/models/sse',
             method='GET',
         )
         request.add_header('Accept', 'text/event-stream')
         try:
-            with urllib.request.urlopen(request, timeout=30) as stream:
-                for sse_event in parse_event_stream(stream):
-                    if not sse_event.data:
-                        continue
-
-                    try:
-                        model_event = json.loads(sse_event.data)
-                    except json.JSONDecodeError:
-                        logger.exception('invalid SSE event: %r', sse_event.data)
-                        display_text('Failed to parse event data', style='ERROR')
-                        break
-
-                    if model_event['event'] != 'status_change':
-                        continue
-
-                    data = model_event['data']
-                    status = data['status']
-
-                    if status == 'loaded':
-                        break
-
-                    if status == 'unloaded':
-                        display_text('Model loading failed', style='ERROR')
-                        break
-
-                    if status in ('failed', 'download_failed'):
-                        logger.error(
-                            'model %s failed to load: %s',
-                            model_event['model'],
-                            status,
-                        )
-                        break
-
-                    progress = data.get('progress')
-                    if not progress or 'value' not in progress:
-                        continue
-
-                    percent = round(progress['value'] * 100)
-                    delete_line()
-                    display_text(
-                        f'Loading {progress["current"]} {percent}%',
-                        end='',
-                    )
-
+            stream = urllib.request.urlopen(request, timeout=30)
+        except urllib.error.HTTPError as e:
+            raise ModelEventsError(_get_response_error_message(e)) from e
+        except TimeoutError as e:
+            raise ModelEventsError('Request timed out') from e
         except (OSError, HTTPException) as e:
-            logger.exception('model progress stream failed')
-            raise ModelProgressError(
-                f'failed to display progress: {e or type(e).__name__}'
-            ) from e
-        except (KeyError, TypeError) as e:
-            raise ModelProgressError(
-                f'failed to display progress: unexpected data: {e}'
-            ) from e
+            raise ModelEventsError(e or type(e).__name__) from e
 
-        delete_line()
+        with stream:
+            for sse_event in parse_event_stream(stream):
+                if not sse_event.data:
+                    continue
+
+                try:
+                    model_event: ModelSseEvent = json.loads(sse_event.data)
+                except json.JSONDecodeError as e:
+                    raise ModelEventsError('Failed to parse event data') from e
+
+                yield model_event
 
     def _request_json(
         self,

@@ -3,13 +3,14 @@ from typing import NamedTuple
 
 from ok_agent.llama_cpp.client import (
     LlamaClient,
+    ModelEventsError,
     ModelHandlingError,
-    ModelProgressError,
     ModelsFetchError,
 )
 from ok_agent.session import (
     Session,
 )
+from ok_agent.tools.display import display_model_progress
 from ok_agent.utils import display_text
 
 
@@ -70,8 +71,8 @@ def handle_model_load(llama: LlamaClient, session: Session, model_id: str):
         return
 
     try:
-        llama.display_model_progress()
-    except ModelProgressError as e:
+        display_model_progress(llama.model_events())
+    except ModelEventsError as e:
         display_text(str(e), style='ERROR')
 
     refresh_models(llama=llama, session=session)
