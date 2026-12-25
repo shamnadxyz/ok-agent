@@ -302,7 +302,7 @@ def app():
     display_text('Ok Agent', bold=True)
 
     with suppress(ModelsFetchError):
-        session.all_models, session.loaded_models = llama.get_models()
+        session.models = llama.get_models()
 
     if session.model is not None:
         try:

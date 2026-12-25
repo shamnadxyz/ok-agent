@@ -6,7 +6,7 @@ from logging import getLogger
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from ok_agent.llama_cpp.types import Message, Model
+from ok_agent.llama_cpp.types import Message, Model, ModelEntry
 from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
 from ok_agent.utils import (
@@ -41,8 +41,7 @@ class Session:
     messages: list[Message] = field(default_factory=list)
     session_type: SessionType = SessionType.INTERACTIVE
     model: Model | None = None
-    loaded_models: list[str] | None = None
-    all_models: list[str] | None = None
+    models: list[ModelEntry] | None = None
     skills: list[SkillMetadata] | None = None
     tool_registry: ToolRegistry | None = None
     title: str | None = None

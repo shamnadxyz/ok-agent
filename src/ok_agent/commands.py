@@ -1,4 +1,3 @@
-from contextlib import suppress
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -37,7 +36,7 @@ def refresh_models(llama: LlamaClient, session: Session) -> bool:
 
     """
     try:
-        session.all_models, session.loaded_models = llama.get_models()
+        session.models = llama.get_models()
     except ModelsFetchError as e:
         display_text(str(e), 'ERROR')
         return False
@@ -56,9 +55,7 @@ def handle_model_unload(llama: LlamaClient, session: Session, model_id: str):
         display_text(f'unloading model failed: {e}', style='ERROR')
         return
 
-    if session.loaded_models is not None:
-        with suppress(ValueError):
-            session.loaded_models.remove(model_id)
+    refresh_models(llama=llama, session=session)
 
 
 def handle_model_load(llama: LlamaClient, session: Session, model_id: str):

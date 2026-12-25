@@ -5,11 +5,17 @@ from contextlib import contextmanager
 
 from ok_agent.commands import Command
 from ok_agent.config import Config
-from ok_agent.llama_cpp.types import Message
+from ok_agent.llama_cpp.types import Message, ServerModelStatus
 from ok_agent.session import Session
 from ok_agent.tools import ToolDisplayState, ToolRegistry, format_tool_call
 from ok_agent.tools.display import display_tool_result
 from ok_agent.utils import content_to_text, display_text
+
+MODEL_COMMAND_FILTERS: dict[Command, ServerModelStatus | None] = {
+    Command.LOAD_MODEL: 'unloaded',
+    Command.UNLOAD_MODEL: 'loaded',
+    Command.SELECT_MODEL: None,
+}
 
 
 @contextmanager
@@ -52,29 +58,15 @@ def _init_completions(session: Session):
         if text == '':
             return None
 
-        if text.startswith(Command.LOAD_MODEL):
-            if session.all_models is None:
-                return None
-
-            completions = [
-                f'{Command.LOAD_MODEL} {model}' for model in session.all_models
-            ]
-
-        if text.startswith(Command.UNLOAD_MODEL):
-            if session.loaded_models is None:
-                return None
-
-            completions = [
-                f'{Command.UNLOAD_MODEL} {model}' for model in session.loaded_models
-            ]
-
-        if text.startswith(Command.SELECT_MODEL):
-            if session.loaded_models is None:
-                return None
-
-            completions = [
-                f'{Command.SELECT_MODEL} {model}' for model in session.loaded_models
-            ]
+        for command, required in MODEL_COMMAND_FILTERS.items():
+            if text.startswith(command):
+                if session.models is None:
+                    return None
+                completions = [
+                    f'{command} {model.id}'
+                    for model in session.models
+                    if required is None or model.status == required
+                ]
 
         candidates = [command for command in completions if command.startswith(text)]
 

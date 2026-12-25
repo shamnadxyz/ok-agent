@@ -235,6 +235,27 @@ class LlamaCppServerProps(TypedDict):
     chat_template_caps: NotRequired[ChatTemplateCaps]
 
 
+class ModelStatus(TypedDict):
+    value: ServerModelStatus
+
+
+class ModelDataEntry(TypedDict):
+    id: str
+    object: Literal['model']
+    status: NotRequired[ModelStatus]
+
+
+class ModelsListResponse(TypedDict):
+    object: str
+    data: list[ModelDataEntry]
+
+
+@dataclass(frozen=True, slots=True)
+class ModelEntry:
+    id: str
+    status: ServerModelStatus | None
+
+
 @dataclass(slots=True, frozen=True)
 class Model:
     id: str

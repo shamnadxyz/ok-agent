@@ -17,6 +17,8 @@ from ok_agent.llama_cpp.types import (
     Message,
     Method,
     Model,
+    ModelEntry,
+    ModelsListResponse,
     is_error_event,
 )
 from ok_agent.sse import parse_event_stream
@@ -174,28 +176,33 @@ class LlamaClient:
 
     def get_models(
         self,
-    ) -> tuple[list[str], list[str]]:
+    ) -> list[ModelEntry]:
         """Fetch models from the server.
 
         Returns:
-            A tuple with a list of all models and a list of loaded models
+            A list of model entries with model id and server model status.
 
         Raises:
             ModelsFetchError: if failed to fetch or parse the model list.
 
         """
         try:
-            data = self._request_json(
+            models_res: ModelsListResponse = self._request_json(
                 endpoint='/v1/models',
             )
-            all_models = [entry['id'] for entry in data['data']]
-            loaded_models = [entry['id'] for entry in data['data'] if 'meta' in entry]
+            model_data_entries = models_res['data']
+            # The status field is only present in the router mode
+            return [
+                ModelEntry(
+                    id=entry['id'],
+                    status=entry['status']['value'] if 'status' in entry else None,
+                )
+                for entry in model_data_entries
+            ]
         except RequestError as e:
             raise ModelsFetchError(str(e)) from e
         except (KeyError, TypeError) as e:
             raise ModelsFetchError(f'Unexpected models response: {e}') from e
-
-        return all_models, loaded_models
 
     def get_model_props(
         self,
