@@ -1,5 +1,8 @@
 from typing import NamedTuple
 
+from ok_agent.llama_cpp.types import FunctionTool
+from ok_agent.tools.types import Tool
+
 
 class PartialJsonResult(NamedTuple):
     json: str
@@ -67,3 +70,19 @@ def rescue_partial_json(string: str) -> PartialJsonResult:
     return PartialJsonResult(
         string + ''.join(reversed(closing_delimiters)), is_complete=False
     )
+
+
+def tool_to_function_tool(tool: Tool) -> FunctionTool:
+    """Converts Tool object to OpenAI ChatCompletionFunctionTool."""
+    function_tool: FunctionTool = {
+        'type': 'function',
+        'function': {
+            'name': tool.name,
+            'parameters': tool.parameters,
+        },
+    }
+
+    if tool.description is not None:
+        function_tool['function']['description'] = tool.description
+
+    return function_tool

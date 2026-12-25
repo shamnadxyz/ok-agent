@@ -14,8 +14,11 @@ from ok_agent.commands import handle_commands
 from ok_agent.config import Config, ConfigError, get_config
 from ok_agent.constants import APP_DATA_DIR, DB_PATH
 from ok_agent.db import init_db
-from ok_agent.llama_cpp.completions import CompletionError
-from ok_agent.llama_cpp.models import ModelsFetchError, get_model_props, get_models
+from ok_agent.llama_cpp.client import (
+    CompletionError,
+    LlamaClient,
+    ModelsFetchError,
+)
 from ok_agent.llama_cpp.types import Model
 from ok_agent.loggers import setup_logging
 from ok_agent.session import (
@@ -117,6 +120,7 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> None:
 
 
 def repl(
+    llama: LlamaClient,
     session: Session,
     config: Config,
 ):
@@ -143,7 +147,7 @@ def repl(
 
         if query.startswith('/'):
             invoke_agent, query = handle_commands(
-                query=query, session=session, config=config
+                llama=llama, query=query, session=session
             )
             if not invoke_agent:
                 continue
@@ -158,10 +162,9 @@ def repl(
         try:
             with disable_input():
                 agent_run = run_agent(
+                    llama=llama,
                     query=query,
-                    llama_server_url=config.llama_server_url,
                     session=session,
-                    api_key=config.api_key,
                     max_turns=config.max_turns,
                     preserve_reasoning=config.preserve_reasoning,
                     show_tool_result=config.show_tool_result,
@@ -236,6 +239,10 @@ def app():
 
     apply_cli_overrides(config, args)
 
+    llama = LlamaClient(
+        llama_server_url=config.llama_server_url, api_key=config.api_key
+    )
+
     connection = sqlite3.connect(DB_PATH)
     init_db(connection)
 
@@ -295,16 +302,12 @@ def app():
     display_text('Ok Agent', bold=True)
 
     with suppress(ModelsFetchError):
-        session.all_models, session.loaded_models = get_models(
-            config.llama_server_url, config.api_key
-        )
+        session.all_models, session.loaded_models = llama.get_models()
 
     if session.model is not None:
         try:
-            session.model = get_model_props(
+            session.model = llama.get_model_props(
                 model_id=session.model.id,
-                llama_server_url=config.llama_server_url,
-                api_key=config.api_key,
             )
         except ModelsFetchError as e:
             display_text(
@@ -322,6 +325,7 @@ def app():
     atexit.register(temporary.remove_temp_files)
     try:
         repl(
+            llama=llama,
             session=session,
             config=config,
         )

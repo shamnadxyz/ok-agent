@@ -6,7 +6,6 @@ from logging import getLogger
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from ok_agent.llama_cpp.models import ModelsFetchError, get_models
 from ok_agent.llama_cpp.types import Message, Model
 from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
@@ -176,28 +175,6 @@ def get_previous_session(connection: sqlite3.Connection) -> Session:
             (cwd,),
         )
         return _load_session(cursor, f'No session found for this project: {cwd}')
-
-
-def refresh_models(session: Session, llama_server_url: str, api_key: str) -> bool:
-    """Update model list in session.
-
-    Fetches available models and update the session's model list.
-
-    Returns:
-        True if refresh succeeds and False otherwise.
-
-    """
-    try:
-        session.all_models, session.loaded_models = get_models(
-            llama_server_url, api_key
-        )
-
-    except ModelsFetchError as e:
-        logger.exception('Failed to refresh model list')
-        display_text(str(e), 'ERROR')
-        return False
-
-    return True
 
 
 def save_input(session: Session, user_input: str):

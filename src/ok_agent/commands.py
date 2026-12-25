@@ -2,20 +2,14 @@ from contextlib import suppress
 from enum import StrEnum
 from typing import NamedTuple
 
-from ok_agent.config import Config
-from ok_agent.llama_cpp.models import (
-    ModelLoadError,
+from ok_agent.llama_cpp.client import (
+    LlamaClient,
+    ModelHandlingError,
     ModelProgressError,
     ModelsFetchError,
-    ModelUnloadError,
-    display_model_progress,
-    get_model_props,
-    load_model,
-    unload_model,
 )
 from ok_agent.session import (
     Session,
-    refresh_models,
 )
 from ok_agent.utils import display_text
 
@@ -33,14 +27,32 @@ class CommandResult(NamedTuple):
     query: str | None = None
 
 
-def handle_model_unload(session: Session, model_id: str, config: Config):
+def refresh_models(llama: LlamaClient, session: Session) -> bool:
+    """Update model list in session.
+
+    Fetches available models and update the session's model list.
+
+    Returns:
+        True if refresh succeeds and False otherwise.
+
+    """
+    try:
+        session.all_models, session.loaded_models = llama.get_models()
+    except ModelsFetchError as e:
+        display_text(str(e), 'ERROR')
+        return False
+
+    return True
+
+
+def handle_model_unload(llama: LlamaClient, session: Session, model_id: str):
     if model_id == '':
         display_text('Please pass the model id')
         return
 
     try:
-        unload_model(model_id, config.llama_server_url, config.api_key)
-    except ModelUnloadError as e:
+        llama.handle_model(model_id, action='unload')
+    except ModelHandlingError as e:
         display_text(f'unloading model failed: {e}', style='ERROR')
         return
 
@@ -49,26 +61,26 @@ def handle_model_unload(session: Session, model_id: str, config: Config):
             session.loaded_models.remove(model_id)
 
 
-def handle_model_load(session: Session, model_id: str, config: Config):
+def handle_model_load(llama: LlamaClient, session: Session, model_id: str):
     if model_id == '':
         display_text('Please pass the model id')
         return
 
     try:
-        load_model(model_id, config.llama_server_url, config.api_key)
-    except ModelLoadError as e:
+        llama.handle_model(model_id, action='load')
+    except ModelHandlingError as e:
         display_text(f'loading model failed: {e}', style='ERROR')
         return
 
     try:
-        display_model_progress(config.llama_server_url, config.api_key)
+        llama.display_model_progress()
     except ModelProgressError as e:
         display_text(str(e), style='ERROR')
 
-    refresh_models(session, config.llama_server_url, config.api_key)
+    refresh_models(llama=llama, session=session)
 
 
-def handle_model_selection(session: Session, model_id: str, config: Config):
+def handle_model_selection(llama: LlamaClient, session: Session, model_id: str):
     if model_id == '':
         display_text('Please pass the model id')
         return
@@ -77,10 +89,8 @@ def handle_model_selection(session: Session, model_id: str, config: Config):
         return
 
     try:
-        model = get_model_props(
+        model = llama.get_model_props(
             model_id=model_id,
-            llama_server_url=config.llama_server_url,
-            api_key=config.api_key,
         )
     except ModelsFetchError as e:
         display_text(f'failed to fetch model props: {e}', style='ERROR')
@@ -89,26 +99,21 @@ def handle_model_selection(session: Session, model_id: str, config: Config):
     session.model = model
 
 
-def handle_commands(
-    query: str,
-    session: Session,
-    config: Config,
-) -> CommandResult:
-
+def handle_commands(llama: LlamaClient, session: Session, query: str) -> CommandResult:
     command, _, argument = query.partition(' ')
     argument = argument.strip()
 
     if command == Command.SELECT_MODEL:
-        handle_model_selection(session=session, model_id=argument, config=config)
+        handle_model_selection(llama=llama, session=session, model_id=argument)
 
     elif command == Command.LOAD_MODEL:
-        handle_model_load(session=session, model_id=argument, config=config)
+        handle_model_load(llama=llama, session=session, model_id=argument)
 
     elif command == Command.UNLOAD_MODEL:
-        handle_model_unload(session=session, model_id=argument, config=config)
+        handle_model_unload(llama=llama, session=session, model_id=argument)
 
     elif query == Command.REFRESH_MODELS:
-        if refresh_models(session, config.llama_server_url, config.api_key):
+        if refresh_models(llama=llama, session=session):
             display_text('Refreshed the model list', style='OK')
 
     elif query == Command.RESEND_MESSAGES:

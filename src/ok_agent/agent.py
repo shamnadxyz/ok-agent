@@ -8,14 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import ok_agent.llama_cpp.types as lt
-from ok_agent.llama_cpp.completions import (
-    CompletionError,
-    NoFinishReasonError,
-    create_chat_completion,
-)
-from ok_agent.llama_cpp.tools import (
-    tool_to_function_tool,
-)
+from ok_agent.llama_cpp.client import CompletionError, LlamaClient, NoFinishReasonError
 from ok_agent.llama_cpp.types import MessageToolCallChunk, ToolMessage
 from ok_agent.session import (
     Session,
@@ -29,6 +22,7 @@ from ok_agent.tools import (
     format_tool_call,
 )
 from ok_agent.tools.display import display_tool_result
+from ok_agent.tools.utils import tool_to_function_tool
 from ok_agent.utils import (
     create_tool_message,
     display_text,
@@ -371,8 +365,7 @@ def _handle_completion_chunks(
 
 
 def run_agent(
-    llama_server_url: str,
-    api_key: str,
+    llama: LlamaClient,
     session: Session,
     preserve_reasoning: bool,
     show_tool_result: bool,
@@ -383,8 +376,7 @@ def run_agent(
     """Run the agent and save messages to the session history.
 
     Args:
-        llama_server_url: OpenAI compatible API endpoint.
-        api_key: API key.
+        llama: Client used to send completion requests to the server.
         session: Session providing the model, history, and tool registry.
         preserve_reasoning: Whether to include prior reasoning in model requests.
         show_tool_result: Whether to display tool call IDs and results.
@@ -402,7 +394,6 @@ def run_agent(
         NoResponseError: if agent did not produce a response.
         TurnLimitError: if the maximum number of turns are exceeded.
         TokenLimitError: if the maximum token limit is reached.
-        URLError: If the connection to the server fails.
 
     """
     if session.model is None:
@@ -434,9 +425,7 @@ def run_agent(
     while run.turn_count < max_turns:
         run.turn_count += 1
         try:
-            completion_chunks = create_chat_completion(
-                llama_server_url=llama_server_url,
-                api_key=api_key,
+            completion_chunks = llama.create_chat_completion(
                 model=session.model.id,
                 messages=_complete_tool_messages(messages),
                 tools=function_tools,
