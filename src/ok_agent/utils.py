@@ -27,6 +27,15 @@ type Style = Literal[
     'SECONDARY',
 ]
 
+COLORS: dict[Style, str] = {
+    'DIM': BRIGHT_GRAY,
+    'ERROR': BRIGHT_RED,
+    'OK': BRIGHT_GREEN,
+    'WARNING': BRIGHT_YELLOW,
+    'PRIMARY': BRIGHT_BLUE,
+    'SECONDARY': BRIGHT_CYAN,
+}
+
 
 class TokenStatistics(NamedTuple):
     """Model response token statistics.
@@ -49,28 +58,11 @@ def format_text(
     """Returns text formatted with ANSI escape sequences."""
     if not sys.stdout.isatty():
         return text
-
     if bold:
         text = f'{BOLD}{text}{RESET}'
-
     if not style:
         return text
-
-    match style:
-        case 'DIM':
-            text = f'{BRIGHT_GRAY}{text}{RESET}'
-        case 'ERROR':
-            text = f'{BRIGHT_RED}{text}{RESET}'
-        case 'OK':
-            text = f'{BRIGHT_GREEN}{text}{RESET}'
-        case 'WARNING':
-            text = f'{BRIGHT_YELLOW}{text}{RESET}'
-        case 'PRIMARY':
-            text = f'{BRIGHT_BLUE}{text}{RESET}'
-        case 'SECONDARY':
-            text = f'{BRIGHT_CYAN}{text}{RESET}'
-
-    return text
+    return f'{COLORS[style]}{text}{RESET}'
 
 
 def display_text(
