@@ -13,7 +13,7 @@ from ok_agent.agent import LimitError, NoResponseError, get_system_prompt, run_a
 from ok_agent.commands import handle_commands
 from ok_agent.config import Config, ConfigError, get_config
 from ok_agent.constants import APP_DATA_DIR, DB_PATH
-from ok_agent.db import init_db
+from ok_agent.db import connect_db
 from ok_agent.llama_cpp.client import (
     CompletionError,
     LlamaClient,
@@ -243,8 +243,12 @@ def app():
         llama_server_url=config.llama_server_url, api_key=config.api_key
     )
 
-    connection = sqlite3.connect(DB_PATH)
-    init_db(connection)
+    try:
+        connection = connect_db(DB_PATH)
+    except sqlite3.Error as e:
+        logger.exception('Failed to initialize database')
+        display_text(f'Failed to initialize database: {e}', style='ERROR')
+        raise SystemExit(1)
 
     if args.list_history:
         try:
