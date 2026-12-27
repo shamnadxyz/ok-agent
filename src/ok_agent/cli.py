@@ -30,7 +30,6 @@ from ok_agent.session import (
     get_input_history,
     get_previous_session,
     save_input,
-    save_session,
 )
 from ok_agent.skills import get_skills
 from ok_agent.temporary import temporary
@@ -325,7 +324,6 @@ def app():
             config,
         )
 
-    save_session(connection, session)
     atexit.register(temporary.remove_temp_files)
     try:
         repl(

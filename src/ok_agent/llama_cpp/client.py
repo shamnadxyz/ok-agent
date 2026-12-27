@@ -23,6 +23,7 @@ from ok_agent.llama_cpp.types import (
     is_error_event,
 )
 from ok_agent.sse import parse_event_stream
+from ok_agent.utils import to_json
 
 logger = getLogger(__name__)
 
@@ -101,12 +102,7 @@ class LlamaClient:
         if response_format:
             payload['response_format'] = response_format
 
-        data = json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(',', ':'),
-            allow_nan=False,
-        )
+        data = to_json(payload)
 
         logger.debug('data: %s', data)
 
@@ -151,7 +147,7 @@ class LlamaClient:
             ModelHandlingError: if the handling request fails.
 
         """
-        data = json.dumps({'model': model}).encode('utf-8')
+        data = to_json({'model': model}).encode('utf-8')
 
         if action == 'load':
             endpoint = '/models/load'

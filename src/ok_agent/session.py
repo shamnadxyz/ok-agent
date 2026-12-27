@@ -13,7 +13,7 @@ from ok_agent.utils import (
     display_text,
     generate_uuid,
     number_to_human_readable,
-    unix_timestamp,
+    to_json,
 )
 
 logger = getLogger(__name__)
@@ -47,8 +47,6 @@ class Session:
     title: str | None = None
     saved_messages: int = 0
     total_tokens: int = 0
-    created_at: int = field(default_factory=unix_timestamp)
-    updated_at: int = 0
 
 
 def display_session_info(session: Session):
@@ -71,32 +69,29 @@ def display_session_info(session: Session):
     display_text(f'({usage}/{window}) [{usage_percentage}%]')
 
 
-def save_session(connection: sqlite3.Connection, session: Session):
+def save_session(conn: sqlite3.Connection, session: Session):
     """Save the session to the database."""
     model_id = session.model.id if session.model else None
-
-    with connection as conn:
-        conn.execute(
-            """
-            INSERT INTO sessions (
-                id, project, title, model, total_tokens, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET
-                title = excluded.title,
-                model = excluded.model,
-                total_tokens = excluded.total_tokens,
-                updated_at = unixepoch()
-            """,
-            (
-                session.id,
-                session.project,
-                session.title,
-                model_id,
-                session.total_tokens,
-                session.created_at,
-            ),
+    conn.execute(
+        """
+        INSERT INTO sessions (
+            id, project, title, model, total_tokens
         )
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET
+            title = excluded.title,
+            model = excluded.model,
+            total_tokens = excluded.total_tokens,
+            updated_at = unixepoch()
+        """,
+        (
+            session.id,
+            session.project,
+            session.title,
+            model_id,
+            session.total_tokens,
+        ),
+    )
 
 
 def find_sessions(
@@ -125,8 +120,6 @@ _SESSION_SELECT = """
         title,
         model,
         total_tokens,
-        created_at,
-        updated_at
     FROM sessions
 """
 
@@ -145,8 +138,6 @@ def _load_session(cursor: sqlite3.Cursor, missing_message: str) -> Session:
         model=Model(id=row['model']) if row['model'] else None,
         connection=cursor.connection,
         total_tokens=row['total_tokens'],
-        created_at=row['created_at'],
-        updated_at=row['updated_at'],
         messages=messages,
         saved_messages=len(messages),
     )
@@ -179,13 +170,14 @@ def get_previous_session(connection: sqlite3.Connection) -> Session:
 def save_input(session: Session, user_input: str):
     try:
         with session.connection as conn:
+            save_session(conn=conn, session=session)
             conn.execute(
                 """
-                    INSERT INTO input_history (
-                        session_id, text
-                    )
-                    VALUES (?, ?)
-                    """,
+                INSERT INTO input_history (
+                    session_id, text
+                )
+                VALUES (?, ?)
+                """,
                 (
                     session.id,
                     user_input,
@@ -241,7 +233,7 @@ def save_messages(session: Session):
                     (
                         session.id,
                         idx,
-                        json.dumps(message),
+                        to_json(message),
                     ),
                 )
 

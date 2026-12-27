@@ -1,7 +1,8 @@
+import json
 import sys
 import time
 from logging import getLogger
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 from uuid import uuid4
 
 import ok_agent.llama_cpp.types as lt
@@ -138,3 +139,12 @@ def number_to_human_readable(number: float, precision: int = 2) -> str:
         return f'{round(number / kilo, precision)}K'
 
     return str(number)
+
+
+def to_json(obj: Any) -> str:
+    return json.dumps(
+        obj,
+        ensure_ascii=False,
+        separators=(',', ':'),
+        allow_nan=False,
+    )
