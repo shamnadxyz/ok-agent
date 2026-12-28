@@ -119,7 +119,7 @@ _SESSION_SELECT = """
         project,
         title,
         model,
-        total_tokens,
+        total_tokens
     FROM sessions
 """
 
