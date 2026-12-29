@@ -11,7 +11,7 @@ from ok_agent.tools import ToolDisplayState, ToolRegistry, format_tool_call
 from ok_agent.tools.display import display_tool_result
 from ok_agent.utils import content_to_text, display_text
 
-MODEL_COMMAND_FILTERS: dict[Command, tuple[ServerModelStatus | None, ...]] = {
+MODEL_COMMAND_FILTERS: dict[str, tuple[ServerModelStatus | None, ...]] = {
     Command.LOAD_MODEL: ('unloaded',),
     Command.UNLOAD_MODEL: ('loaded',),
     Command.SELECT_MODEL: ('loaded', None),
@@ -20,30 +20,21 @@ MODEL_COMMAND_FILTERS: dict[Command, tuple[ServerModelStatus | None, ...]] = {
 
 @contextmanager
 def disable_input():
-    """Disables input echo and clears input on exit.
-
-    Disable the terminal ECHO attribute on entry and restores the terminal
-    and clears the queued data on STDIN.
-    """
+    """Disable stdin echo and discard queued input on exit."""
     if not sys.stdin.isatty():
         yield
         return
 
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
-    new = termios.tcgetattr(fd)
+    new = old.copy()
+    new[3] &= ~termios.ECHO
 
-    # Disable the ECHO attribute
-    new[3] = new[3] & ~termios.ECHO
-
-    # Restore original terminal attributes
     termios.tcsetattr(fd, termios.TCSADRAIN, new)
-
     try:
         yield
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        # Discard queued data on STDIN
         termios.tcflush(fd, termios.TCIFLUSH)
 
 
@@ -51,26 +42,23 @@ def _init_completions(session: Session):
     commands = [command.value for command in Command]
 
     def complete(text: str, state: int) -> str | None:
-        completions = commands
-        if text == '':
+        if not text:
             return None
 
-        for command, required in MODEL_COMMAND_FILTERS.items():
-            if text.startswith(command):
-                if session.models is None:
-                    return None
-                completions = [
-                    f'{command} {model.id}'
-                    for model in session.models
-                    if model.status in required
-                ]
+        command = text.partition(' ')[0]
+        allowed = MODEL_COMMAND_FILTERS.get(command)
 
-        candidates = [command for command in completions if command.startswith(text)]
-
-        if state < len(candidates):
-            return candidates[state]
+        if allowed is not None:
+            completions = [
+                f'{command} {model.id}'
+                for model in session.models or []
+                if model.status in allowed
+            ]
         else:
-            return None
+            completions = commands
+
+        candidates = [item for item in completions if item.startswith(text)]
+        return candidates[state] if state < len(candidates) else None
 
     readline.parse_and_bind('tab: complete')
     readline.set_completer(complete)
@@ -85,13 +73,11 @@ def replay_history(
     for message in messages:
         match message['role']:
             case 'user':
-                text = content_to_text(message['content'])
-                display_text(f'{config.prompt}', style='PRIMARY', end='')
-                display_text(text)
+                display_text(config.prompt, style='PRIMARY', end='')
+                display_text(content_to_text(message['content']))
 
-            case 'tool':
-                if config.show_tool_result:
-                    display_tool_result([message])
+            case 'tool' if config.show_tool_result:
+                display_tool_result([message])
 
             case 'assistant':
                 if 'reasoning_content' in message:
@@ -100,16 +86,15 @@ def replay_history(
                 if 'content' in message:
                     display_text(message['content'])
 
-                if 'tool_calls' in message:
-                    for tool_call in message['tool_calls']:
-                        if formatted_text := format_tool_call(
-                            argument_chunk=tool_call['function']['arguments'],
-                            tool_call=tool_call,
-                            state=ToolDisplayState({}),
-                            tool_registry=tool_registry,
-                            include_tool_call_id=config.show_tool_result,
-                        ):
-                            display_text(formatted_text, end='')
+                for tool_call in message.get('tool_calls', []):
+                    if formatted := format_tool_call(
+                        argument_chunk=tool_call['function']['arguments'],
+                        tool_call=tool_call,
+                        state=ToolDisplayState({}),
+                        tool_registry=tool_registry,
+                        include_tool_call_id=config.show_tool_result,
+                    ):
+                        display_text(formatted, end='')
 
 
 def init_readline(session: Session):
