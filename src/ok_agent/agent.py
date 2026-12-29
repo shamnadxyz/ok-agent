@@ -158,31 +158,6 @@ def clear_reasoning(messages: list[lt.Message]) -> list[lt.Message]:
     ]
 
 
-def _complete_tool_messages(messages: list[lt.Message]) -> list[lt.Message]:
-    """Return messages with a reply for each missing tool result."""
-    completed: list[lt.Message] = []
-    pending: dict[str, lt.ToolMessage] = {}
-
-    for message in messages:
-        if message['role'] == 'tool':
-            pending.pop(message['tool_call_id'], None)
-        else:
-            completed.extend(pending.values())
-            pending.clear()
-            if lt.is_assistant_message(message):
-                for call in message.get('tool_calls', []):
-                    call_id = call['id']
-                    pending[call_id] = {
-                        'role': 'tool',
-                        'tool_call_id': call_id,
-                        'content': 'aborted',
-                    }
-        completed.append(message)
-
-    completed.extend(pending.values())
-    return completed
-
-
 def _parse_tool_call_delta(
     tool_calls: list[lt.MessageToolCallChunk],
     tool_call_map: dict[int, lt.MessageToolCallChunk],
@@ -422,7 +397,7 @@ def run_agent(
         try:
             completion_chunks = llama.create_chat_completion(
                 model=session.model.id,
-                messages=_complete_tool_messages(messages),
+                messages=messages,
                 tools=function_tools,
                 response_format=response_format,
                 chat_template_kwargs=kwargs,
