@@ -20,8 +20,8 @@ CONFIG_SCHEMA: ObjectSchema = {
         'show_tool_result': {'type': 'boolean'},
         'log_directory': {'type': 'string'},
         'log_filename': {'type': 'string'},
-        'log_max_bytes': {'type': 'integer'},
-        'log_backup_count': {'type': 'integer'},
+        'log_max_bytes': {'type': 'integer', 'minimum': 0},
+        'log_backup_count': {'type': 'integer', 'minimum': 0},
         'log_level': {
             'type': 'string',
             'enum': ['DEBUG', 'INFO', 'WARNING', 'ERROR'],
