@@ -162,6 +162,7 @@ class LlamaClient:
             query_params=query_params,
             method='POST',
         )
+        request.add_header('Content-Type', 'application/json')
         try:
             with urllib.request.urlopen(request, timeout=5):
                 pass
