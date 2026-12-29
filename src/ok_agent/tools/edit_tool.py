@@ -22,7 +22,6 @@ parameter_schema: ObjectSchema = {
         'new_string': {
             'type': 'string',
             'description': 'String to replace the old_string.',
-            'minLength': 1,
         },
     },
     'additionalProperties': False,
