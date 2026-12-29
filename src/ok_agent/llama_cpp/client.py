@@ -3,7 +3,7 @@ import urllib
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Generator, Iterator
+from collections.abc import Iterable, Iterator
 from http.client import HTTPException
 from logging import getLogger
 from typing import Any, Literal
@@ -22,7 +22,6 @@ from ok_agent.llama_cpp.types import (
     ModelSseEvent,
     is_error_event,
 )
-from ok_agent.sse import parse_event_stream
 from ok_agent.utils import to_json
 
 logger = getLogger(__name__)
@@ -34,10 +33,6 @@ class CompletionError(Exception):
 
 class RequestError(Exception):
     """Raised when request fails."""
-
-
-class NoFinishReasonError(Exception):
-    """Raised when finish_reason is not found in the response."""
 
 
 class ModelError(Exception):
@@ -69,7 +64,7 @@ class LlamaClient:
         timeout: int = 300,
         response_format: dict[str, Any] | None = None,
         chat_template_kwargs: dict | None = None,
-    ) -> Generator[ChatCompletionChunk]:
+    ) -> Iterator[ChatCompletionChunk]:
         """Create chat completion request to OpenAI compatible endpoint.
 
         Args:
@@ -116,21 +111,21 @@ class LlamaClient:
 
         try:
             with urllib.request.urlopen(request, timeout=timeout) as stream:
-                for event in parse_event_stream(stream):
-                    if event.data.strip() == '[DONE]':
+                for data in _parse_event_stream(stream):
+                    if data.strip() == '[DONE]':
                         break
 
                     try:
-                        data: ChatCompletionEvent = json.loads(event.data)
+                        event: ChatCompletionEvent = json.loads(data)
                     except json.JSONDecodeError as e:
                         logger.exception('Invalid JSON')
                         raise CompletionError('failed to parse event data') from e
 
-                    if is_error_event(data):
-                        error = data['error']
+                    if is_error_event(event):
+                        error = event['error']
                         raise CompletionError(error.get('message', str(error)))
 
-                    yield data
+                    yield event
 
         except urllib.error.HTTPError as e:
             error_message = _get_response_error_message(e)
@@ -248,12 +243,12 @@ class LlamaClient:
             raise ModelEventsError(str(e) or type(e).__name__) from e
 
         with stream:
-            for sse_event in parse_event_stream(stream):
-                if not sse_event.data:
+            for data in _parse_event_stream(stream):
+                if not data:
                     continue
 
                 try:
-                    model_event: ModelSseEvent = json.loads(sse_event.data)
+                    model_event: ModelSseEvent = json.loads(data)
                 except json.JSONDecodeError as e:
                     raise ModelEventsError('Failed to parse event data') from e
 
@@ -315,3 +310,34 @@ def _get_response_error_message(error: urllib.error.HTTPError) -> str:
         logger.exception('JSON decode error')
 
     return str(error)
+
+
+def _parse_event_stream(stream: Iterable[bytes]) -> Iterator[str]:
+    """Parse server-sent event stream and yield the data of each event.
+
+    Args:
+        stream: Iterable of raw stream lines.
+
+    Yields:
+        The data payload of each event.
+
+    """
+    data_buffer = ''
+
+    for raw in stream:
+        line = raw.decode('utf-8').removesuffix('\n').removesuffix('\r')
+
+        if line == '':
+            if data_buffer:
+                yield data_buffer.removesuffix('\n')
+                data_buffer = ''
+            continue
+
+        # Ignore comments
+        if line.startswith(':'):
+            continue
+
+        name, _, value = line.partition(':')
+
+        if name == 'data':
+            data_buffer += f'{value.removeprefix(" ")}\n'

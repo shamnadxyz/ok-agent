@@ -1,6 +1,6 @@
 import textwrap
 import time
-from collections.abc import Generator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from logging import getLogger
@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import ok_agent.llama_cpp.types as lt
-from ok_agent.llama_cpp.client import CompletionError, LlamaClient, NoFinishReasonError
+from ok_agent.llama_cpp.client import CompletionError, LlamaClient
 from ok_agent.llama_cpp.types import MessageToolCallChunk, ToolMessage
 from ok_agent.session import (
     Session,
@@ -227,7 +227,7 @@ def _collect_tool_calls(tool_call_map: dict[int, MessageToolCallChunk]):
 
 
 def _handle_completion_chunks(
-    chunks: Generator[lt.ChatCompletionChunk],
+    chunks: Iterator[lt.ChatCompletionChunk],
     display_tool_call_id: bool,
     tool_registry: ToolRegistry | None = None,
 ) -> ModelResponse:
@@ -306,7 +306,7 @@ def _handle_completion_chunks(
     display_text()
 
     if finish_reason is None:
-        raise NoFinishReasonError('finish_reason missing')
+        raise CompletionError('finish_reason missing')
 
     if reasoning_parts:
         assistant_message['reasoning_content'] = ''.join(reasoning_parts)
@@ -394,22 +394,19 @@ def run_agent(
 
     while run.turn_count < max_turns:
         run.turn_count += 1
-        try:
-            completion_chunks = llama.create_chat_completion(
-                model=session.model.id,
-                messages=messages,
-                tools=function_tools,
-                response_format=response_format,
-                chat_template_kwargs=kwargs,
-            )
+        completion_chunks = llama.create_chat_completion(
+            model=session.model.id,
+            messages=messages,
+            tools=function_tools,
+            response_format=response_format,
+            chat_template_kwargs=kwargs,
+        )
 
-            response = _handle_completion_chunks(
-                chunks=completion_chunks,
-                display_tool_call_id=show_tool_result,
-                tool_registry=session.tool_registry,
-            )
-        except NoFinishReasonError as e:
-            raise CompletionError('Missing finish_reason') from e
+        response = _handle_completion_chunks(
+            chunks=completion_chunks,
+            display_tool_call_id=show_tool_result,
+            tool_registry=session.tool_registry,
+        )
 
         assistant_response = response.message
 
