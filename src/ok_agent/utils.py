@@ -121,10 +121,6 @@ def delete_line():
     sys.stdout.flush()
 
 
-def unix_timestamp() -> int:
-    return int(time.time())
-
-
 def generate_uuid() -> str:
     return str(uuid4())
 
