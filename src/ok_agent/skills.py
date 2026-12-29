@@ -51,7 +51,7 @@ def read_skill_metadata(file: Path) -> SkillMetadata:
 
     description = None
 
-    with open(file) as f:
+    with open(file, encoding='utf-8') as f:
         first_line = f.readline().strip()
         if not first_line.startswith('---'):
             raise FrontmatterNotFoundError('Frontmatter not found in file')
@@ -64,22 +64,24 @@ def read_skill_metadata(file: Path) -> SkillMetadata:
                 continue
 
             field, _, value = line.partition(':')
+            field = field.strip()
+            value = value.strip().strip('"')
 
             if field == 'name':
-                name = value.strip().strip('"')
+                name = value
                 if NAME_REGEX.match(name) is None:
                     raise MetadataValidationError(
                         'Validation failed: "name" must conform to: Max 64 characters. Lowercase letters, numbers, and hyphens only. Must not start or end with a hyphen'
                     )
 
             elif field == 'description':
-                description = value.strip().strip('"')
+                description = value
                 if not description or len(description) > 1024:
                     raise MetadataValidationError(
                         'Validation failed: "description" must conform to: Max 1024 characters. Non-empty'
                     )
 
-            elif field == EXCLUDE_SKILLS_FIELD and value.strip() == 'true':
+            elif field == EXCLUDE_SKILLS_FIELD and value == 'true':
                 disable_model_invocation = True
 
     if not name or not description:
@@ -109,7 +111,7 @@ def find_skills(path: Path) -> list[Path]:
     return [
         entry / SKILL
         for entry in path.iterdir()
-        if entry.is_dir() and (entry / SKILL).exists()
+        if entry.is_dir() and (entry / SKILL).is_file()
     ]
 
 
