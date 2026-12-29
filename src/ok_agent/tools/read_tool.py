@@ -71,10 +71,10 @@ def read_file(
     file = Path(path)
 
     if not file.exists():
-        return f"'{file.name}' no such file or directory"
+        return f"'Failed to read {file}': no such file"
 
-    if not (file.is_file() or file.is_symlink()):
-        return f"reading '{file.name}' is not supported"
+    if not file.is_file():
+        return f"Failed to read '{file}': not a regular file"
 
     if start_line > sys.maxsize:
         return f'start_line must not exceed {sys.maxsize}'
@@ -98,7 +98,7 @@ def read_file(
                 }
             ]
 
-        with open(file) as f:
+        with open(file, encoding='utf-8') as f:
             remaining = islice(f, start_line - 1, None)
             contents = list(islice(remaining, lines))
             if not contents:
