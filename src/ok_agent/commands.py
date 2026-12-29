@@ -66,9 +66,6 @@ def handle_model_action(
 
 
 def handle_model_selection(llama: LlamaClient, session: Session, model_id: str):
-    if session.model is not None and session.model.id == model_id:
-        return
-
     try:
         model = llama.get_model_props(model_id=model_id)
     except ModelsFetchError as e:
