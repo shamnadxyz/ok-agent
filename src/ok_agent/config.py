@@ -63,7 +63,7 @@ def get_config() -> Config:
     """
     try:
         if not CONFIG_PATH.exists():
-            raise FileNotFoundError('configuration file not found')
+            raise FileNotFoundError(f'configuration file not found: {CONFIG_PATH}')
         with open(CONFIG_PATH, encoding='utf-8') as f:
             config = json.load(f)
 
