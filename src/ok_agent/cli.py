@@ -31,7 +31,6 @@ from ok_agent.session import (
     get_previous_session,
     save_input,
 )
-from ok_agent.skills import get_skills
 from ok_agent.temporary import temporary
 from ok_agent.tools import (
     ToolNotFoundError,
@@ -127,7 +126,7 @@ def repl(
     init_readline(session)
 
     if not session.messages:
-        session.messages.append(get_system_prompt(session.skills))
+        session.messages.append(get_system_prompt())
 
     while True:
         display_text()
@@ -294,7 +293,6 @@ def app():
         )
 
     session.tool_registry = tool_registry
-    session.skills = get_skills()
 
     if args.model and (session.model is None or args.model != session.model.id):
         session.model = Model(id=args.model)

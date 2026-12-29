@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from ok_agent.llama_cpp.types import Message, Model, ModelEntry
-from ok_agent.skills import SkillMetadata
 from ok_agent.tools import ToolRegistry
 from ok_agent.utils import (
     display_text,
@@ -42,7 +41,6 @@ class Session:
     session_type: SessionType = SessionType.INTERACTIVE
     model: Model | None = None
     models: list[ModelEntry] | None = None
-    skills: list[SkillMetadata] | None = None
     tool_registry: ToolRegistry | None = None
     title: str | None = None
     saved_messages: int = 0

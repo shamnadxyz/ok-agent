@@ -14,7 +14,6 @@ from ok_agent.session import (
     Session,
     save_messages,
 )
-from ok_agent.skills import SkillMetadata, skills_to_xml
 from ok_agent.tools import (
     ToolDisplayState,
     ToolDisplayStates,
@@ -110,7 +109,6 @@ class ModelResponse:
 
 
 def get_system_prompt(
-    skills: list[SkillMetadata] | None = None,
     additional_instructions: str | None = None,
 ) -> lt.SystemMessage:
     system_message: lt.Content = []
@@ -122,9 +120,6 @@ def get_system_prompt(
             system_message.append({'type': 'text', 'text': content})
         except (OSError, ValueError):
             logger.exception('Error in reading AGENTS.md file')
-
-    if skills and (formatted_skills := skills_to_xml(skills)):
-        system_message.append({'type': 'text', 'text': formatted_skills})
 
     if additional_instructions:
         system_message.append({'type': 'text', 'text': additional_instructions})

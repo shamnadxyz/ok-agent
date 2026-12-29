@@ -50,9 +50,6 @@ def disable_input():
 def _init_completions(session: Session):
     commands = [command.value for command in Command]
 
-    if session.skills:
-        commands.extend(f'/skill:{skill["name"]}' for skill in session.skills)
-
     def complete(text: str, state: int) -> str | None:
         completions = commands
         if text == '':

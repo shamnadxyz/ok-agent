@@ -22,10 +22,6 @@ A minimal CLI coding agent with **zero external package dependencies**.
 - Message history is saved in `~/.ok/sessions.db`.
 - Resume sessions using `ok -r`, which by default resumes the previous session in the current working directory.
 
-### Skills
-
-- Reads skills from `.ok/skills` and `.agents/skills` directories.
-
 ## Configuration
 
 [Example configuration](./examples/config.json.example)
