@@ -29,8 +29,8 @@ class StringSchema(BaseSchema):
 
 class NumberSchema(BaseSchema):
     type: Literal['number']
-    minimum: NotRequired[int]
-    maximum: NotRequired[int]
+    minimum: NotRequired[int | float]
+    maximum: NotRequired[int | float]
     enum: NotRequired[list[Any]]
 
 
