@@ -117,7 +117,7 @@ class LlamaClient:
         try:
             with urllib.request.urlopen(request, timeout=timeout) as stream:
                 for event in parse_event_stream(stream):
-                    if event.data.startswith('[DONE]'):
+                    if event.data.strip() == '[DONE]':
                         break
 
                     try:
