@@ -67,13 +67,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '-T',
         '--tools',
-        help="Tools to enable (eg: 'read,shell')",
+        help="tools to enable (eg: 'read,shell')",
     )
 
     parser.add_argument(
         '-t',
         '--max-turns',
-        help='Maximum number of agent turns',
+        help='maximum number of agent turns',
         type=int,
     )
 
@@ -91,7 +91,7 @@ def parse_args() -> argparse.Namespace:
     group.add_argument(
         '-L',
         '--list-history',
-        help='List history with session_id and the title.',
+        help='list history with session_id and the title.',
         nargs='?',
         const='cwd',
         choices=['all', 'cwd'],
