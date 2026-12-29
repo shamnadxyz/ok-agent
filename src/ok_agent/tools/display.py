@@ -66,7 +66,7 @@ def _format_tool_call(
     format_spec: FormatSpec,
     include_tool_call_id: bool,
 ) -> str | None:
-    result = rescue_partial_json(arguments)
+    result = rescue_partial_json(arguments, state.json_state)
 
     try:
         arguments = json.loads(result.json)

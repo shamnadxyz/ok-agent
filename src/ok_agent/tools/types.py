@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ok_agent.utils import Style
 from ok_agent.validator import ObjectSchema
@@ -24,6 +24,17 @@ class ArgumentState:
 
 
 @dataclass(slots=True)
+class PartialJsonState:
+    """Scanner position and open delimiters for JSON stream."""
+
+    offset: int = 0
+    closing_delimiters: list[str] = field(default_factory=list)
+    in_string: bool = False
+    escape_next: bool = False
+    invalid: bool = False
+
+
+@dataclass(slots=True)
 class ToolDisplayState:
     """Tool display state.
 
@@ -31,12 +42,14 @@ class ToolDisplayState:
         argument_states: Display state for each argument name.
         initialized: Whether the tool call prefix has been displayed.
         current_argument: Currently formatting argument name.
+        json_state: Scanner state for the accumulated arguments.
 
     """
 
     argument_states: dict[str, ArgumentState]
     current_argument: str | None = None
     initialized: bool = False
+    json_state: PartialJsonState = field(default_factory=PartialJsonState)
 
 
 type ToolDisplayStates = dict[int, ToolDisplayState]

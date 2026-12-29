@@ -1,7 +1,7 @@
 from typing import NamedTuple
 
 from ok_agent.llama_cpp.types import FunctionTool
-from ok_agent.tools.types import Tool
+from ok_agent.tools.types import PartialJsonState, Tool
 
 
 class PartialJsonResult(NamedTuple):
@@ -9,11 +9,12 @@ class PartialJsonResult(NamedTuple):
     is_complete: bool
 
 
-def rescue_partial_json(string: str) -> PartialJsonResult:
+def rescue_partial_json(string: str, state: PartialJsonState) -> PartialJsonResult:
     """Scans through the JSON string and adds the missing closing delimiters.
 
     Args:
-        string: incomplete JSON string.
+        string: Accumulated JSON string.
+        state: Scanner state for this stream.
 
     Returns:
         A PartialJsonResult with the repaired JSON string and a flag indicating
@@ -28,24 +29,24 @@ def rescue_partial_json(string: str) -> PartialJsonResult:
     QUOTE = '"'
     BACKSLASH = '\\'
 
-    closing_delimiters: list[str] = []
-    escape_next = False
-    in_string = False
+    if state.invalid:
+        return PartialJsonResult(string, is_complete=False)
 
-    for char in string:
-        if escape_next:
-            escape_next = False
+    closing_delimiters = state.closing_delimiters
+    for char in string[state.offset :]:
+        if state.escape_next:
+            state.escape_next = False
             continue
 
         if char == BACKSLASH:
-            escape_next = True
+            state.escape_next = True
             continue
 
         if char == QUOTE:
-            in_string = not in_string
+            state.in_string = not state.in_string
             continue
 
-        if in_string:
+        if state.in_string:
             continue
 
         if char == BRACES_OPEN:
@@ -54,22 +55,22 @@ def rescue_partial_json(string: str) -> PartialJsonResult:
             closing_delimiters.append(BRACKET_CLOSE)
         elif char == BRACES_CLOSE:
             if not closing_delimiters or closing_delimiters[-1] != BRACES_CLOSE:
+                state.invalid = True
                 return PartialJsonResult(string, is_complete=False)
             closing_delimiters.pop()
         elif char == BRACKET_CLOSE:
             if not closing_delimiters or closing_delimiters[-1] != BRACKET_CLOSE:
+                state.invalid = True
                 return PartialJsonResult(string, is_complete=False)
             closing_delimiters.pop()
 
-    if in_string:
-        closing_delimiters.append(QUOTE)
-
-    if not closing_delimiters:
+    state.offset = len(string)
+    if not state.in_string and not closing_delimiters:
         return PartialJsonResult(string, is_complete=True)
 
-    return PartialJsonResult(
-        string + ''.join(reversed(closing_delimiters)), is_complete=False
-    )
+    suffix = QUOTE if state.in_string else ''
+    suffix += ''.join(reversed(closing_delimiters))
+    return PartialJsonResult(string + suffix, is_complete=False)
 
 
 def tool_to_function_tool(tool: Tool) -> FunctionTool:
