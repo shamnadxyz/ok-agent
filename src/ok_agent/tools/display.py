@@ -162,33 +162,37 @@ def display_tool_result(tool_results: list[ToolMessage]):
 
 
 def display_model_progress(events: Iterator[ModelSseEvent]):
-    for event in events:
-        if 'data' not in event:
-            continue
+    try:
+        for event in events:
+            if 'data' not in event:
+                continue
 
-        if event['event'] != 'status_change':
-            continue
+            if event['event'] != 'status_change':
+                continue
 
-        data = event['data']
-        status = data['status']
+            data = event['data']
+            status = data['status']
 
-        if status == 'loaded':
-            break
+            if status == 'loaded':
+                break
 
-        if status == 'unloaded':
-            exit_code = data.get('exit_code', 0)
-            if exit_code != 0:
-                raise ModelEventsError(f'Model failed to load (exit code: {exit_code})')
-            break
+            if status == 'unloaded':
+                exit_code = data.get('exit_code', 0)
+                if exit_code != 0:
+                    raise ModelEventsError(
+                        f'Model failed to load (exit code: {exit_code})'
+                    )
+                break
 
-        progress = data.get('progress')
-        if not progress or 'value' not in progress:
-            continue
+            progress = data.get('progress')
+            if not progress or 'value' not in progress:
+                continue
 
-        percent = round(progress['value'] * 100)
+            percent = round(progress['value'] * 100)
+            delete_line()
+            display_text(
+                f'Loading {progress["current"]} {percent}%',
+                end='',
+            )
+    finally:
         delete_line()
-        display_text(
-            f'Loading {progress["current"]} {percent}%',
-            end='',
-        )
-    delete_line()
