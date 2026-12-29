@@ -5,8 +5,9 @@ import readline
 import sqlite3
 import termios
 import textwrap
-from contextlib import suppress
+from contextlib import closing, suppress
 from pathlib import Path
+from typing import Literal
 from urllib.error import URLError
 
 from ok_agent.agent import LimitError, NoResponseError, get_system_prompt, run_agent
@@ -58,7 +59,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--preserve-reasoning',
         action=argparse.BooleanOptionalAction,
-        default=None,
         help='preserve reasoning trace in the full history',
     )
     parser.add_argument('--api-key')
@@ -83,7 +83,6 @@ def parse_args() -> argparse.Namespace:
         '--resume',
         nargs='?',
         const='previous',
-        type=str,
         metavar='SESSION_ID',
     )
 
@@ -133,23 +132,23 @@ def repl(
         display_session_info(session)
         try:
             query = input(config.prompt).strip()
+
+            if not query:
+                continue
+
+            if query.lower() == 'exit':
+                return
+
+            save_input(session, user_input=query)
+
+            if query.startswith('/'):
+                invoke_agent, query = handle_commands(
+                    llama=llama, query=query, session=session
+                )
+                if not invoke_agent:
+                    continue
         except KeyboardInterrupt:
             continue
-
-        if query.lower() == 'exit':
-            raise SystemExit()
-
-        if query == '':
-            continue
-
-        save_input(session, user_input=query)
-
-        if query.startswith('/'):
-            invoke_agent, query = handle_commands(
-                llama=llama, query=query, session=session
-            )
-            if not invoke_agent:
-                continue
 
         if session.model is None:
             display_text('Please select a model with /model command', 'WARNING')
@@ -182,7 +181,6 @@ def repl(
             display_text(str(e), 'ERROR')
         except KeyboardInterrupt:
             display_text('\nAgent Interrupted')
-            continue
 
 
 def build_tool_registry(tools: str | None = None) -> ToolRegistry:
@@ -198,7 +196,7 @@ def build_tool_registry(tools: str | None = None) -> ToolRegistry:
     if tools is None:
         return registry
 
-    tool_names = [tool.strip() for tool in tools.split(',') if tool.strip()]
+    tool_names = [name for tool in tools.split(',') if (name := tool.strip())]
     try:
         selected = [registry.get_tool(name) for name in tool_names]
     except ToolNotFoundError as e:
@@ -206,6 +204,51 @@ def build_tool_registry(tools: str | None = None) -> ToolRegistry:
         raise SystemExit(1)
 
     return ToolRegistry(selected)
+
+
+def list_history(
+    connection: sqlite3.Connection, find_in: Literal['all', 'cwd']
+) -> None:
+    try:
+        entries = find_sessions(connection, find_in=find_in)
+    except sqlite3.Error as e:
+        logger.exception('Failed to list history')
+        display_text(str(e), style='ERROR')
+        raise SystemExit(1)
+
+    if not entries:
+        display_text('No sessions found')
+        return
+
+    for entry in entries:
+        title = textwrap.shorten(entry.title, width=79, placeholder='...')
+        display_text(f'{entry.id}: {title}')
+
+
+def init_session(
+    connection: sqlite3.Connection, resume: str | None, model: Model | None
+) -> Session:
+    if resume is None:
+        return Session(
+            connection=connection,
+            project=str(Path.cwd().resolve()),
+            model=model,
+        )
+
+    try:
+        if resume == 'previous':
+            session = get_previous_session(connection)
+        else:
+            session = find_session(connection, resume)
+
+        for entry in get_input_history(connection, session.id):
+            readline.add_history(entry)
+    except (SessionError, sqlite3.Error) as e:
+        logger.exception('Failed to resume session')
+        display_text(str(e), style='ERROR')
+        raise SystemExit(1)
+
+    return session
 
 
 def app():
@@ -238,10 +281,6 @@ def app():
 
     apply_cli_overrides(config, args)
 
-    llama = LlamaClient(
-        llama_server_url=config.llama_server_url, api_key=config.api_key
-    )
-
     try:
         connection = connect_db(DB_PATH)
     except sqlite3.Error as e:
@@ -249,89 +288,55 @@ def app():
         display_text(f'Failed to initialize database: {e}', style='ERROR')
         raise SystemExit(1)
 
-    if args.list_history:
-        try:
-            session_entries = find_sessions(connection, find_in=args.list_history)
-        except sqlite3.Error as e:
-            logger.exception('Failed list history')
-            display_text(str(e), style='ERROR')
-            raise SystemExit(1)
+    with closing(connection):
+        if args.list_history:
+            list_history(connection, args.list_history)
+            return
 
-        if not session_entries:
-            display_text('No sessions found')
-            raise SystemExit()
+        session = init_session(connection, args.resume, config.model)
+        session.tool_registry = tool_registry
+        if args.model:
+            session.model = Model(id=args.model)
 
-        for entry in session_entries:
-            short_prompt = textwrap.shorten(entry.title, width=79, placeholder='...')
-            display_text(f'{entry.id}: {short_prompt}')
-        return
-
-    session = None
-
-    if args.resume is not None:
-        try:
-            if args.resume == 'previous':
-                session = get_previous_session(connection)
-            else:
-                session = find_session(connection, args.resume)
-
-        except (SessionError, sqlite3.Error) as e:
-            logger.exception('failed to resume session')
-            display_text(str(e), style='ERROR')
-            raise SystemExit(1)
-
-        input_history = get_input_history(connection, session.id)
-
-        for entry in input_history:
-            readline.add_history(entry)
-
-    if session is None:
-        session = Session(
-            connection=connection,
-            project=str(Path.cwd().resolve()),
-            model=config.model,
+        llama = LlamaClient(
+            llama_server_url=config.llama_server_url, api_key=config.api_key
         )
 
-    session.tool_registry = tool_registry
+        display_text('Ok Agent', bold=True)
 
-    if args.model and (session.model is None or args.model != session.model.id):
-        session.model = Model(id=args.model)
+        with suppress(ModelsFetchError):
+            session.models = llama.get_models()
 
-    display_text('Ok Agent', bold=True)
+        if session.model is not None:
+            try:
+                session.model = llama.get_model_props(
+                    model_id=session.model.id,
+                )
+            except ModelsFetchError as e:
+                display_text(
+                    f"failed to fetch model '{session.model.id}': {e}", style='ERROR'
+                )
 
-    with suppress(ModelsFetchError):
-        session.models = llama.get_models()
-
-    if session.model is not None:
-        try:
-            session.model = llama.get_model_props(
-                model_id=session.model.id,
-            )
-        except ModelsFetchError as e:
-            display_text(
-                f"failed to fetch model '{session.model.id}': {e}", style='ERROR'
+        if len(session.messages) > 1:
+            replay_history(
+                session.messages,
+                tool_registry,
+                config,
             )
 
-    if len(session.messages) > 1:
-        replay_history(
-            session.messages,
-            tool_registry,
-            config,
-        )
-
-    atexit.register(temporary.remove_temp_files)
-    try:
-        repl(
-            llama=llama,
-            session=session,
-            config=config,
-        )
-    except termios.error as e:
-        logger.exception('Termios error')
-        display_text(str(e), style='ERROR')
-        raise SystemExit(1)
-    except EOFError:
-        pass
+        atexit.register(temporary.remove_temp_files)
+        try:
+            repl(
+                llama=llama,
+                session=session,
+                config=config,
+            )
+        except termios.error as e:
+            logger.exception('Termios error')
+            display_text(str(e), style='ERROR')
+            raise SystemExit(1)
+        except EOFError:
+            pass
 
 
 if __name__ == '__main__':
