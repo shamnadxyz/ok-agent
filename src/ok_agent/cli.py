@@ -58,8 +58,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--llama-server-url')
     parser.add_argument(
         '--preserve-reasoning',
-        action='store_true',
-        help='Include reasoning in requests',
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help='preserve reasoning trace in the full history',
     )
     parser.add_argument('--api-key')
     parser.add_argument('-l', '--list-tools', action='store_true')
@@ -106,7 +107,7 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> None:
     if args.api_key is not None:
         config.api_key = args.api_key
 
-    if args.preserve_reasoning:
+    if args.preserve_reasoning is not None:
         config.preserve_reasoning = args.preserve_reasoning
 
     if args.max_turns is not None:
