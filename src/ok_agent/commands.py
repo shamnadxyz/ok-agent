@@ -58,7 +58,7 @@ def handle_model_action(
 
     if action == 'load':
         try:
-            display_model_progress(llama.model_events())
+            display_model_progress(llama.model_events(model=model))
         except ModelEventsError as e:
             display_text(str(e), style='ERROR')
 

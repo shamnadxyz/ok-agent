@@ -227,32 +227,33 @@ class LlamaClient:
         except KeyError as e:
             raise ModelsFetchError(f'missing expected fields: {e}')
 
-    def model_events(self) -> Iterator[ModelSseEvent]:
+    def model_events(self, model: str | None = None) -> Iterator[ModelSseEvent]:
         request = self._build_request(
             endpoint='/models/sse',
             method='GET',
         )
         request.add_header('Accept', 'text/event-stream')
         try:
-            stream = urllib.request.urlopen(request, timeout=30)
+            with urllib.request.urlopen(request, timeout=30) as stream:
+                for data in _parse_event_stream(stream):
+                    if not data:
+                        continue
+
+                    model_event: ModelSseEvent = json.loads(data)
+                    if not isinstance(model_event, dict):
+                        raise ModelEventsError('Expected a model event object')
+                    if model is not None and model_event.get('model') != model:
+                        continue
+
+                    yield model_event
         except urllib.error.HTTPError as e:
             raise ModelEventsError(_get_response_error_message(e)) from e
         except TimeoutError as e:
             raise ModelEventsError('Request timed out') from e
         except (OSError, HTTPException) as e:
             raise ModelEventsError(str(e) or type(e).__name__) from e
-
-        with stream:
-            for data in _parse_event_stream(stream):
-                if not data:
-                    continue
-
-                try:
-                    model_event: ModelSseEvent = json.loads(data)
-                except json.JSONDecodeError as e:
-                    raise ModelEventsError('Failed to parse event data') from e
-
-                yield model_event
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            raise ModelEventsError('Failed to parse event data') from e
 
     def _request_json(
         self,
