@@ -257,13 +257,9 @@ def app():
             display_text(str(e), style='ERROR')
             raise SystemExit(1)
 
-        session_entries = [
-            entry for entry in session_entries if entry.title is not None
-        ]
-
         if not session_entries:
             display_text('No sessions found')
-            raise SystemExit(1)
+            raise SystemExit()
 
         for entry in session_entries:
             short_prompt = textwrap.shorten(entry.title, width=79, placeholder='...')
