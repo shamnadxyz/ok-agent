@@ -245,7 +245,7 @@ class LlamaClient:
         except TimeoutError as e:
             raise ModelEventsError('Request timed out') from e
         except (OSError, HTTPException) as e:
-            raise ModelEventsError(e or type(e).__name__) from e
+            raise ModelEventsError(str(e) or type(e).__name__) from e
 
         with stream:
             for sse_event in parse_event_stream(stream):
