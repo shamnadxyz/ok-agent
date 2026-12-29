@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from ok_agent.llama_cpp.client import (
     LlamaClient,
@@ -7,9 +7,7 @@ from ok_agent.llama_cpp.client import (
     ModelHandlingError,
     ModelsFetchError,
 )
-from ok_agent.session import (
-    Session,
-)
+from ok_agent.session import Session
 from ok_agent.tools.display import display_model_progress
 from ok_agent.utils import display_text
 
@@ -45,51 +43,34 @@ def refresh_models(llama: LlamaClient, session: Session) -> bool:
     return True
 
 
-def handle_model_unload(llama: LlamaClient, session: Session, model_id: str):
-    if model_id == '':
-        display_text('Please pass the model id')
-        return
-
+def handle_model_action(
+    llama: LlamaClient,
+    session: Session,
+    model: str,
+    action: Literal['load', 'unload'],
+):
+    """Load or unload a model on the server and refresh the model list."""
     try:
-        llama.handle_model(model_id, action='unload')
+        llama.handle_model(model, action=action)
     except ModelHandlingError as e:
-        display_text(f'unloading model failed: {e}', style='ERROR')
+        display_text(f'failed to {action} model: {e}', style='ERROR')
         return
 
-    refresh_models(llama=llama, session=session)
-
-
-def handle_model_load(llama: LlamaClient, session: Session, model_id: str):
-    if model_id == '':
-        display_text('Please pass the model id')
-        return
-
-    try:
-        llama.handle_model(model_id, action='load')
-    except ModelHandlingError as e:
-        display_text(f'loading model failed: {e}', style='ERROR')
-        return
-
-    try:
-        display_model_progress(llama.model_events())
-    except ModelEventsError as e:
-        display_text(str(e), style='ERROR')
+    if action == 'load':
+        try:
+            display_model_progress(llama.model_events())
+        except ModelEventsError as e:
+            display_text(str(e), style='ERROR')
 
     refresh_models(llama=llama, session=session)
 
 
 def handle_model_selection(llama: LlamaClient, session: Session, model_id: str):
-    if model_id == '':
-        display_text('Please pass the model id')
-        return
-
     if session.model is not None and session.model.id == model_id:
         return
 
     try:
-        model = llama.get_model_props(
-            model_id=model_id,
-        )
+        model = llama.get_model_props(model_id=model_id)
     except ModelsFetchError as e:
         display_text(f'failed to fetch model props: {e}', style='ERROR')
         return
@@ -101,14 +82,18 @@ def handle_commands(llama: LlamaClient, session: Session, query: str) -> Command
     command, _, argument = query.partition(' ')
     argument = argument.strip()
 
-    if command == Command.SELECT_MODEL:
-        handle_model_selection(llama=llama, session=session, model_id=argument)
+    if command in (Command.SELECT_MODEL, Command.LOAD_MODEL, Command.UNLOAD_MODEL):
+        if argument == '':
+            display_text('Please pass the model id')
+            return CommandResult(False)
 
-    elif command == Command.LOAD_MODEL:
-        handle_model_load(llama=llama, session=session, model_id=argument)
-
-    elif command == Command.UNLOAD_MODEL:
-        handle_model_unload(llama=llama, session=session, model_id=argument)
+        if command == Command.SELECT_MODEL:
+            handle_model_selection(llama=llama, session=session, model_id=argument)
+        else:
+            action = 'load' if command == Command.LOAD_MODEL else 'unload'
+            handle_model_action(
+                llama=llama, session=session, model=argument, action=action
+            )
 
     elif query == Command.REFRESH_MODELS:
         if refresh_models(llama=llama, session=session):
