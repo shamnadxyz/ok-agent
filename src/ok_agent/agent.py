@@ -20,7 +20,7 @@ from ok_agent.tools import (
     ToolRegistry,
     format_tool_call,
 )
-from ok_agent.tools.display import display_tool_result
+from ok_agent.tools.display import display_tool_messages
 from ok_agent.tools.utils import tool_to_function_tool
 from ok_agent.utils import (
     create_tool_message,
@@ -471,7 +471,8 @@ def run_agent(
             messages.extend(tool_messages)
 
             if show_tool_result:
-                display_tool_result(tool_messages)
+                show_id = len(tool_messages) > 1
+                display_tool_messages(tool_messages, show_id=show_id)
 
         elif response.finish_reason == 'length':
             raise TokenLimitError(

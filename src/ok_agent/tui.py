@@ -5,10 +5,16 @@ from contextlib import contextmanager
 
 from ok_agent.commands import Command
 from ok_agent.config import Config
-from ok_agent.llama_cpp.types import Message, ServerModelStatus
+from ok_agent.llama_cpp.types import (
+    Message,
+    ServerModelStatus,
+    is_assistant_message,
+    is_tool_message,
+    is_user_message,
+)
 from ok_agent.session import Session
 from ok_agent.tools import ToolDisplayState, ToolRegistry, format_tool_call
-from ok_agent.tools.display import display_tool_result
+from ok_agent.tools.display import display_tool_messages
 from ok_agent.utils import content_to_text, display_text
 
 MODEL_COMMAND_FILTERS: dict[str, tuple[ServerModelStatus | None, ...]] = {
@@ -71,30 +77,29 @@ def replay_history(
     config: Config,
 ):
     for message in messages:
-        match message['role']:
-            case 'user':
-                display_text(config.prompt, style='PRIMARY', end='')
-                display_text(content_to_text(message['content']))
+        if is_user_message(message):
+            display_text(config.prompt, style='PRIMARY', end='')
+            display_text(content_to_text(message['content']))
 
-            case 'tool' if config.show_tool_result:
-                display_tool_result([message])
+        elif is_assistant_message(message):
+            if reasoning := message.get('reasoning_content'):
+                display_text(reasoning, style='DIM')
 
-            case 'assistant':
-                if 'reasoning_content' in message:
-                    display_text(message['reasoning_content'], style='DIM')
+            if content := message.get('content'):
+                display_text(content)
 
-                if 'content' in message:
-                    display_text(message['content'])
+            for tool_call in message.get('tool_calls', []):
+                if formatted := format_tool_call(
+                    argument_chunk=tool_call['function']['arguments'],
+                    tool_call=tool_call,
+                    state=ToolDisplayState({}),
+                    tool_registry=tool_registry,
+                    include_tool_call_id=config.show_tool_result,
+                ):
+                    display_text(formatted, end='')
 
-                for tool_call in message.get('tool_calls', []):
-                    if formatted := format_tool_call(
-                        argument_chunk=tool_call['function']['arguments'],
-                        tool_call=tool_call,
-                        state=ToolDisplayState({}),
-                        tool_registry=tool_registry,
-                        include_tool_call_id=config.show_tool_result,
-                    ):
-                        display_text(formatted, end='')
+        elif is_tool_message(message) and config.show_tool_result:
+            display_tool_messages([message], show_id=True)
 
 
 def init_readline(session: Session):

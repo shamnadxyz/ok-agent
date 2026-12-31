@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal, NotRequired, TypedDict, TypeGuard, TypeIs
+from typing import Literal, NotRequired, TypedDict, TypeIs
 
 from ok_agent.validator import JSONSchema
 
@@ -108,7 +108,15 @@ class AssistantMessage(TypedDict):
 type Message = SystemMessage | UserMessage | AssistantMessage | ToolMessage
 
 
-def is_assistant_message(message: Message) -> TypeGuard[AssistantMessage]:
+def is_tool_message(message: Message) -> TypeIs[ToolMessage]:
+    return message['role'] == 'tool'
+
+
+def is_user_message(message: Message) -> TypeIs[UserMessage]:
+    return message['role'] == 'user'
+
+
+def is_assistant_message(message: Message) -> TypeIs[AssistantMessage]:
     return message['role'] == 'assistant'
 
 

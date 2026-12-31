@@ -151,14 +151,12 @@ def _format_tool_call(
     return None
 
 
-def display_tool_result(tool_results: list[ToolMessage]):
-    show_id = len(tool_results) > 1
-    for tool_result in tool_results:
+def display_tool_messages(tool_messages: list[ToolMessage], show_id: bool) -> None:
+    for tool_message in tool_messages:
         if show_id:
-            display_text(f'[{tool_result["tool_call_id"]}]', style='SECONDARY')
+            display_text(f'[{tool_message["tool_call_id"]}]', style='SECONDARY')
 
-        text = content_to_text(tool_result['content'])
-        display_text(text)
+        display_text(content_to_text(tool_message['content']))
 
 
 def display_model_progress(events: Iterator[ModelSseEvent]):
