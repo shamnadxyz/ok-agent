@@ -92,7 +92,7 @@ def content_to_text(content: lt.Content) -> str:
 
 def create_tool_message(
     tool_call: lt.MessageToolCall,
-    content: str,
+    content: lt.Content,
 ) -> lt.ToolMessage:
     return {
         'role': 'tool',

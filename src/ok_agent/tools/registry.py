@@ -1,7 +1,7 @@
 import json
 from logging import getLogger
 
-from ok_agent.llama_cpp.types import MessageToolCall
+from ok_agent.llama_cpp.types import Content, MessageToolCall
 from ok_agent.tools.types import Tool
 from ok_agent.validator import validate_object as validate_tool
 from ok_agent.validator.validator import ValidationError
@@ -25,7 +25,7 @@ class ToolRegistry:
         """List of available Tool objects."""
         return list(self._tools.values())
 
-    def execute_tool(self, tool_call: MessageToolCall) -> str:
+    def execute_tool(self, tool_call: MessageToolCall) -> Content:
         function = tool_call['function']
         name = function['name']
         tool = self._tools.get(name)
