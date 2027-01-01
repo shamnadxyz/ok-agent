@@ -178,16 +178,14 @@ class ModelsSseProgress(TypedDict):
 
 
 type ServerModelStatus = Literal[
-    'download_failed',
-    'download_finished',
-    'downloaded',
     'downloading',
-    'failed',
     'incomplete',
-    'loaded',
-    'loading',
-    'sleeping',
+    'downloaded',
     'unloaded',
+    'loading',
+    'loaded',
+    'sleeping',
+    'unknown',
 ]
 
 type ModelSseEventType = Literal[
@@ -198,7 +196,6 @@ type ModelSseEventType = Literal[
     'model_status',
     'models_reload',
     'status_change',
-    'status_update',
 ]
 
 
