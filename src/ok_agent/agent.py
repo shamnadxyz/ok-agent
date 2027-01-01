@@ -337,8 +337,8 @@ def _handle_completion_chunks(
 def run_agent(
     llama: LlamaClient,
     session: Session,
-    preserve_reasoning: bool,
     show_tool_result: bool,
+    preserve_reasoning: bool | None = None,
     response_format: dict[str, Any] | None = None,
     query: str | None = None,
     max_turns: int = 15,
@@ -383,9 +383,10 @@ def run_agent(
         session.messages.append({'role': 'user', 'content': query})
         save_messages(session)
 
-    kwargs = {
-        'preserve_thinking': preserve_reasoning,
-    }
+    kwargs = {}
+
+    if preserve_reasoning is not None:
+        kwargs['preserve_thinking'] = preserve_reasoning
 
     messages = session.messages.copy()
 

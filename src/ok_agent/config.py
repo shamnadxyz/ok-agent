@@ -37,7 +37,7 @@ CONFIG_SCHEMA: ObjectSchema = {
 class Config:
     llama_server_url: str
     api_key: str = ''
-    preserve_reasoning: bool = False
+    preserve_reasoning: bool | None = None
     model: Model | None = None
     prompt: str = '> '
     max_turns: int = 15
