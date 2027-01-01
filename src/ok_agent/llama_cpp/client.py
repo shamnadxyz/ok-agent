@@ -53,7 +53,7 @@ class ModelsFetchError(ModelError):
 
 class LlamaClient:
     def __init__(self, llama_server_url: str, api_key: str | None = None):
-        self.llama_server_url = llama_server_url
+        self.llama_server_url = llama_server_url.strip().rstrip('/')
         self.api_key = api_key
 
     def create_chat_completion(
